@@ -57,24 +57,31 @@ def main():
     fx, fy = fx * bw, fy * bh
     speed = spec.get("speed", 0.45)
     # the canvas: room above for the smoke, a little at the sides for the rocking
-    top, side = int(bh * 0.9), int(bw * 0.06)
+    top, side = int(bh * spec.get("headroom", 0.9)), int(bw * 0.06)
     CW, CH = bw + 2 * side, bh + top
-    rider = None
+    # riders: the legacy "rider" (one, in front unless rider_behind) or "riders": a list, each
+    # {"anim", "x", "deck", "scale", "behind": true (behind the rail: only what sticks out shows),
+    #  "phase": frames to start its loops later, "wave": its clip in the boat's wave (default "wave")}
+    specs = list(spec.get("riders") or [])
     if spec.get("rider"):
-        r = spec["rider"]
+        specs.append(dict(spec["rider"], behind=spec.get("rider_behind", False)))
+    riders = []
+    for r in specs:
         rd = REPO / r["anim"]
         rm = json.loads((rd / "clips.json").read_text())
         k = px / rm["unit_px"] * r.get("scale", 1.0)
-        def rframes(clip):
+        def rframes(clip, rd=rd, rm=rm, k=k):
             c = rm["clips"][clip]
             fr = []
             for i in range(c["count"]):
                 im = Image.open(rd / f"{clip}_{i:04d}.png").convert("RGBA")
                 fr.append(im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS))
             return fr
-        rider = {"clips": {c: rframes(c) for c in ("idle", "wave") if c in rm["clips"]},
-                 "ox": rm["origin_px"][0] * k, "oy": rm["origin_px"][1] * k,
-                 "x": r.get("x", 0.45) * bw, "deck": r.get("deck", 0.5) * bh}
+        wave = r.get("wave", "wave")
+        riders.append({"clips": {"idle": rframes("idle"), "wave": rframes(wave) if wave in rm["clips"] else rframes("idle")},
+                       "ox": rm["origin_px"][0] * k, "oy": rm["origin_px"][1] * k, "behind": r.get("behind", False),
+                       "phase": int(r.get("phase", 0)), "x": r.get("x", 0.45) * bw, "deck": r.get("deck", 0.5) * bh})
+    rider = riders[0] if riders else None
 
     def frame(i, n, drift, rclip, ri, bob=1.0):
         t = i / n                                         # 0..1 over the loop
@@ -92,19 +99,23 @@ def main():
             pf = puff(r, rgb, a)
             im.alpha_composite(pf, (round(x - pf.width / 2), round(y - pf.height / 2)))
         # the boat and its rider, bobbing (two bobs per loop) and rocking a little
+        under = Image.new("RGBA", (CW, CH))
         layer = Image.new("RGBA", (CW, CH))
         layer.alpha_composite(boat, (side, top))
-        if rider:
-            fr = rider["clips"][rclip]
-            rim = fr[ri % len(fr)]
-            at = (round(side + rider["x"] - rider["ox"]), round(top + rider["deck"] - rider["oy"]))
-            if spec.get("rider_behind"):      # behind the boat's rail: only what sticks out shows
-                under = Image.new("RGBA", (CW, CH))
+        over = []
+        for rd in riders:
+            fr = rd["clips"][rclip]
+            j = ri - rd["phase"] if rclip == "wave" else ri + rd["phase"]
+            rim = fr[j % len(fr)] if rclip != "wave" else (fr[j] if 0 <= j < len(fr) else rd["clips"]["idle"][i % len(rd["clips"]["idle"])])
+            at = (round(side + rd["x"] - rd["ox"]), round(top + rd["deck"] - rd["oy"]))
+            if rd["behind"]:                  # behind the boat's rail: only what sticks out shows
                 under.alpha_composite(rim, at)
-                under.alpha_composite(layer)
-                layer = under
             else:
-                layer.alpha_composite(rim, at)
+                over.append((rim, at))
+        under.alpha_composite(layer)
+        layer = under
+        for rim, at in over:
+            layer.alpha_composite(rim, at)
         ang = math.sin(2 * math.pi * 2 * t) * 1.2 * bob
         layer = layer.rotate(ang, resample=Image.BICUBIC, center=(CW / 2, top + bh * 0.8))
         dy = round(math.sin(2 * math.pi * 2 * t + 1) * bh * 0.012 * bob)
@@ -115,17 +126,16 @@ def main():
     for f in out.glob("*.png"):
         f.unlink()
     meta = {}
-    n = 48
-    plans = {"walk": (n, 1.0, "idle", True), "idle": (n, 0.15, "idle", True)}
-    if rider and "wave" in rider["clips"]:
+    n = int(spec.get("frames", 48))
+    # back: going astern (the smoke blows forward)
+    plans = {"walk": (n, 1.0, "idle", True), "idle": (n, 0.15, "idle", True), "back": (n, -0.8, "idle", True)}
+    if rider:
         plans["wave"] = (n, 0.15, "wave", False)
+    if spec.get("clips"):                 # only these (a boat half emptied lies still: "idle")
+        plans = {k: v for k, v in plans.items() if k in spec["clips"]}
     for name, (cnt, drift, rclip, loop) in plans.items():
         for i in range(cnt):
-            if rider and name == "wave":
-                w = len(rider["clips"]["wave"])
-                rc, ri = ("wave", i) if i < w else ("idle", i - w)
-            else:
-                rc, ri = rclip, i
+            rc, ri = rclip, i
             frame(i, cnt, drift, rc, ri, bob=1.0 if name == "walk" else 0.6).save(out / f"{name}_{i:04d}.png", optimize=True)
         meta[name] = {"files": f"{name}_*.png", "count": cnt, "fps": FPS, "loop": loop,
                       "stride": round(speed * cnt / FPS, 3) if name == "walk" else 0.0}

@@ -1,0 +1,685 @@
+-- Sinterklaas: the arrival (sinterklaas-intocht) and the day before (sinterklaas-telescope). Loaded by
+-- engine.lua (hooks.sint) on the St Maarten module's API (stmaarten.lua: S.install); the actors it makes
+-- are ordinary engine actors. Elements (themes/sinterklaas/theme.json, filtered by "events"):
+--
+--   telescope (the day before): a child walks in, stops, puts a spyglass to its eye; what it sees comes
+--     up in a round view above: the sea, and the steamboat small on the horizon, sailing in, smoke
+--     from its funnel. "De stoomboot!" - it cheers and skips off. Now and then it looks the wrong
+--     way first: nothing but sea, "Niks...", it turns round.
+--   intocht (the arrival day): a tour in stages, one per screen in a room (handed on to the screen next
+--     door; on one screen one after the other):
+--     harbour: parents and children on the quay, waiting, waving; the steamboat sails in, toots, (now and
+--       then overshoots its spot and goes astern, "Oeps!"), Sint waves from the deck. The Pieten jump
+--       ashore (the one aft now and then jumps the wrong way: into the water, "Plons!", up again,
+--       dripping), Sint comes down the gangplank, waves to everyone, the Pieten throw pepernoten. Then
+--       Sint and the Pieten walk on (to the town hall), the crowd waves, the empty boat sails off.
+--     townhall: the town hall rises behind; Sint and the Pieten walk in, Sint appears on the balcony and
+--       waves, children cheer below, a Piet throws pepernoten, then on (to the shop).
+--     shop: the shop rises; Sint goes in, comes out again, the Pieten hand out sweets; children cheer;
+--       everyone walks off.
+-- Preview keys: Ctrl+F11 the arrival now (harbour), Ctrl+F12 the telescope now,
+-- Alt+F11 the town hall stage, Alt+F12 the shop stage.
+
+local S = {}
+local E                         -- the engine API (see stmaarten.lua: S.install)
+
+local function rnd(a, b) return a + math.random() * (b - a) end
+local function range(v, d)
+    if type(v) == "table" then return v[1], v[2] end
+    if v == nil then return d, d end
+    return v, v
+end
+local function now() return mp.get_time() end
+local function pick(t) return t[math.random(#t)] end
+
+-- ── baked characters ────────────────────────────────────────────────────────
+
+local function clip_frame(spr, name, tc, reverse)
+    local C = spr.clips or {}
+    local c = C[name] or C.idle or C.walk
+    if not c then return 0, true end
+    local k = math.floor(tc * c.fps)
+    local done = (not c.loop) and k >= c.count
+    if c.loop then k = k % c.count else k = math.min(k, c.count - 1) end
+    if reverse then k = c.count - 1 - k end
+    return c.start + k, done
+end
+local function clip_len(spr, name)
+    local c = spr.clips and spr.clips[name]
+    return c and c.count / c.fps or 0
+end
+local function unit(spr) return (spr.unit or 0.1) * E.H() end
+local function walk_v(spr)
+    local c = spr.clips and spr.clips.walk
+    if not c or c.count == 0 then return 0.05 * E.H() end
+    return math.max(1, (c.stride_px or 0) * c.fps / c.count)
+end
+local function layer(spr, frame, mirror, cx, ground, dy)
+    local o = spr.origin or { spr.w / 2, spr.h }
+    local x = mirror and (cx - (spr.w - o[1])) or (cx - o[1])
+    return { spr = spr, frame = frame, variant = mirror and true or false, x = x, y = ground - o[2] + (dy or 0) }
+end
+local function sprite(name) return E.M().sprites[name] end
+local function text(t) return { text = t } end
+
+-- a talking actor: says t for dur seconds (the engine draws one balloon at a time)
+local function say(a, t, dur)
+    if not t then return end
+    a.line, a.talking, a.say_t, a.say_end = text(t), true, now(), now() + (dur or 2.5)
+end
+local function hush(a) if a.say_end and now() > a.say_end then a.talking, a.say_end = false, nil end end
+
+-- steps, as in stmaarten.lua: {clip, dur | walk_to | till the clip ends, face, on_start, on_end, v}
+local function run_steps(a, dt)
+    local s = a.steps[1]
+    if not s then return nil end
+    if not s.started then
+        s.started, a.tc = true, 0
+        if s.face then a.dir = s.face end
+        if s.on_start then s.on_start() end
+    end
+    a.tc = a.tc + dt
+    local done = false
+    if s.walk_to then
+        local d = s.walk_to - a.x
+        a.dir = d >= 0 and 1 or -1
+        local mv = (s.v or a.v) * dt
+        if math.abs(d) <= mv then a.x, done = s.walk_to, true else a.x = a.x + a.dir * mv end
+    end
+    local frame, cdone = clip_frame(a.spr, s.clip, a.tc, s.reverse)
+    if s.dur then done = a.tc >= s.dur elseif not s.walk_to then done = cdone end
+    if done then
+        table.remove(a.steps, 1)
+        if s.on_end then s.on_end() end
+    end
+    return frame
+end
+
+-- a thing flying in an arc from (x0, y0) to (x1, y1) (middles), then done()
+local function fly(spr, x0, y0, x1, y1, dur, done, el)
+    if not spr or E.free_ids() < 1 then if done then done() end return end
+    local a = { el = el or { type = "sint_fly", hz = 30, video_min = 0 }, spr = spr, uncounted = true }
+    local t = 0
+    function a.update(dt)
+        t = t + dt
+        local p = math.min(1, t / dur)
+        if p >= 1 then if done then done() end return false end
+        local x = x0 + (x1 - x0) * p
+        local y = y0 + (y1 - y0) * p - math.sin(math.pi * p) * 0.1 * E.H()
+        local fr = spr.frames > 1 and math.floor(t * 10) % spr.frames or 0
+        return true, x - spr.w / 2, y - spr.h / 2, fr, false
+    end
+    E.add(a, el)
+end
+
+-- ── a person in a scene: walks, stands, cheers; the director tells it what to do ──────────────
+
+local function person(el, spr, x, dir, ground)
+    local a = { el = el, spr = spr, steps = {}, tc = 0, x = x, dir = dir, v = walk_v(spr), sint = "person" }
+    a.ground = ground or E.H()
+    a.idle = "idle"
+    function a.go(steps) a.steps = steps end
+    function a.update(dt, t)
+        hush(a)
+        if a.dead then return false end
+        local frame = run_steps(a, dt)
+        if not frame then
+            if a.cheering and a.spr.clips[a.cheering] then
+                -- cheers on and off (the clip once, a short rest, again)
+                a.ct = (a.ct or rnd(0, 1)) + dt
+                local L = clip_len(a.spr, a.cheering)
+                local per = L + (a.rest or 0.6)
+                local k = a.ct % per
+                frame = k < L and clip_frame(a.spr, a.cheering, k) or clip_frame(a.spr, a.idle, t)
+            else
+                frame = clip_frame(a.spr, a.idle, t)
+            end
+        end
+        local y = a.ground
+        if a.yf then y = a.yf(a) end
+        local l = layer(a.spr, frame, a.dir < 0, a.x, y)
+        a.cx = a.x
+        return true, l.x, l.y, l.frame, l.variant
+    end
+    a.leave = function() a.dead = true end
+    return a
+end
+
+-- ── the telescope ───────────────────────────────────────────────────────────
+
+local function kid_sprites(el)
+    local list = {}
+    for _, n in ipairs(el.kids or {}) do if sprite(n) then list[#list + 1] = sprite(n) end end
+    return list
+end
+
+function S.telescope(el, lens, h)
+    local kids = kid_sprites(el)
+    local glass = sprite(el.glass or "spyglass")
+    if #kids == 0 or not lens or not glass then return nil end
+    local W, H = E.W(), E.H()
+    local spr = pick(kids)
+    local u = unit(spr)
+    local a = { el = el, spr = spr, steps = {}, tc = 0, layers = 3, unique = true, sint = "telescope" }
+    a.v = walk_v(spr)
+    a.dir = math.random() < 0.5 and 1 or -1
+    a.x = a.dir > 0 and -u or W + u
+    local stand = E.free_x(0.25 * W, 0.75 * W)
+    local looking, lens_t, lens_clip = false, nil, nil
+    local wrong = math.random() < (el.wrong_way or 0.3)
+    local function look(clip, dur, after)
+        a.steps[#a.steps + 1] = { clip = "idle", dur = dur, on_start = function()
+            looking, lens_t, lens_clip = true, now(), clip
+        end, on_end = function()
+            looking, lens_t = false, nil
+            if after then after() end
+        end }
+    end
+    a.steps = { { clip = "walk", walk_to = stand }, { clip = "idle", dur = rnd(0.6, 1.2) } }
+    -- (it looks out to the side with more room: the view comes up over there)
+    local out = stand < W / 2 and 1 or -1
+    if wrong then
+        a.steps[#a.steps + 1] = { clip = "idle", dur = 0.3, face = -out }
+        look("sea", 3.5, function() say(a, pick(el.lines_nothing or { "Niks..." }), 2) end)
+        a.steps[#a.steps + 1] = { clip = "turn_side", face = out }
+    else
+        a.steps[#a.steps + 1] = { clip = "idle", dur = 0.3, face = out }
+    end
+    look("look", clip_len(lens, "look") + 1.5, function()
+        say(a, pick(el.lines or { "De stoomboot!" }), 3.5)
+    end)
+    a.steps[#a.steps + 1] = { clip = "cheer" }
+    a.steps[#a.steps + 1] = { clip = "cheer" }
+    a.steps[#a.steps + 1] = { clip = "idle", dur = 1.5 }
+    a.steps[#a.steps + 1] = { clip = spr.clips.skip and "skip" or "walk", walk_to = out > 0 and W + 1.5 * u or -1.5 * u,
+                              v = a.v * 1.4, on_end = function() a.dead = true end }
+    function a.update(dt, t)
+        hush(a)
+        if a.dead then return false end
+        local frame = run_steps(a, dt)
+        if not frame then frame = clip_frame(spr, "idle", t) end
+        local mirror = a.dir < 0
+        local L = { layer(spr, frame, mirror, a.x, H) }
+        if looking then
+            -- the spyglass at its eye, pointing out; the view above, on that side, a little unsteady
+            local ex, ey = a.x + a.dir * 0.22 * u, H - 2.25 * u
+            local gx = a.dir > 0 and ex or ex - glass.w
+            L[2] = { spr = glass, frame = 0, variant = mirror, x = gx, y = ey - glass.h / 2 }
+            local tl = now() - lens_t
+            local f = clip_frame(lens, lens_clip, tl)
+            local cx = math.max(lens.w * 0.6, math.min(W - lens.w * 0.6, a.x + a.dir * (0.18 * W + lens.w / 2)))
+            local cy = H * 0.08 + lens.h / 2
+            local wob = math.max(0, 1 - tl / 2.5)                         -- steadier once it found it
+            cx = cx + math.sin(tl * 3.1) * 0.01 * H * (0.3 + wob) + math.sin(tl * 7.3) * 0.004 * H
+            cy = cy + math.sin(tl * 2.3 + 1) * 0.008 * H * (0.3 + wob)
+            L[3] = { spr = lens, frame = f, variant = false, x = cx - lens.w / 2, y = cy - lens.h / 2 }
+        end
+        a.sx, a.sy, a.cx = L[1].x, L[1].y, a.x
+        return true, L
+    end
+    a.leave = function() a.dead = true end
+    return a
+end
+
+-- ── the arrival ─────────────────────────────────────────────────────────────
+
+-- where the riders stand on the baked boat (tools/bake/recipes/steamboat_full.json), in boat units from
+-- its origin (the keel, the middle): x forward (the boat faces right), up
+local BOAT_W, BOAT_H = 437 / 47.0, 6.0
+local function deck(x, d) return { (x - 0.5) * BOAT_W, (0.97 - d) * BOAT_H } end
+local RIDERS = { sint = deck(0.74, 0.63), aft = deck(0.13, 0.62), roof = deck(0.56, 0.44) }
+
+local stage_next = { harbour = "townhall", townhall = "shop" }
+
+local function crowd(el, side, xs, dir_face)
+    local list = {}
+    local names = el.crowd or {}
+    for i, x in ipairs(xs) do
+        local spr = sprite(names[(i + math.random(#names)) % #names + 1])
+        if spr and E.free_ids() > 4 then
+            local p = person(el, spr, side > 0 and E.W() + unit(spr) * (1 + i) or -unit(spr) * (1 + i), -side)
+            p.uncounted = true
+            p.go({ { clip = "walk", walk_to = x }, { clip = "idle", dur = 0.2, face = dir_face } })
+            if E.add(p, el) then list[#list + 1] = p end
+        end
+    end
+    return list
+end
+
+-- the crowd cheers (lines one at a time), then waves goodbye and walks off
+local function cheer(list, on) for _, p in ipairs(list) do p.cheering = on and (p.spr.clips.cheer and "cheer") or nil end end
+local function crowd_says(list, lines)
+    local p = list[math.random(math.max(1, #list))]
+    if p and not p.dead then say(p, pick(lines), 2.2) end
+end
+local function crowd_off(list, side)
+    for _, p in ipairs(list) do
+        if not p.dead then
+            p.cheering = nil
+            p.go({ { clip = "idle", dur = rnd(0, 1.5) },
+                   { clip = "walk", walk_to = side > 0 and E.W() + 2 * unit(p.spr) or -2 * unit(p.spr),
+                     on_end = function() p.dead = true end } })
+        end
+    end
+end
+
+-- a Piet who threw pepernoten at the crowd: a handful from his hand
+local function throw_nuts(p, list, n)
+    local pn = sprite("pepernoot")
+    if not pn then return end
+    local u = unit(p.spr)
+    for k = 1, n do
+        local q = list[math.random(math.max(1, #list))]
+        local tx = q and q.x or p.x + p.dir * rnd(2, 5) * u
+        mp.add_timeout(0.08 * k, function()
+            fly(pn, p.x + p.dir * 0.4 * u, p.ground - 1.9 * u, tx + rnd(-0.4, 0.4) * u, E.H() - pn.h / 2, rnd(0.7, 1.0))
+        end)
+    end
+end
+
+-- the cast walking on: handed on to the screen next door (the next stage), or on here after a pause
+local function walk_on(dir_, el, stage, cast)
+    local nxt = stage_next[stage]
+    for _, p in ipairs(cast) do
+        p.cheering = nil
+        p.go({ { clip = "walk", walk_to = dir_ > 0 and E.W() + 2 * unit(p.spr) or -2 * unit(p.spr),
+                 on_end = function() p.dead = true end } })
+    end
+    if nxt then S.queue = { stage = nxt, dir = dir_, at = now() + 6 } end
+    return nxt
+end
+
+local function new_cast(el, spr_name, x, y, dir)
+    local spr = sprite(spr_name)
+    if not spr then return nil end
+    local p = person(el, spr, x, dir, y)
+    p.uncounted = true
+    if E.add(p, el) then return p end
+end
+
+-- harbour: the boat is the act's actor; everyone else is added uncounted
+local function harbour(el, boat, h)
+    local W, H = E.W(), E.H()
+    local ub = unit(boat)
+    local a = { el = el, spr = boat, tc = 0, unique = true, sint = "intocht" }
+    a.dir = (h and h.dir) or (math.random() < 0.5 and 1 or -1)
+    local dir = a.dir
+    local half = 0.5 * BOAT_W * ub
+    a.x = dir > 0 and -half - 0.1 * W or W + half + 0.1 * W
+    local mark = dir > 0 and math.max(half + 0.03 * W, 0.3 * W) or math.min(W - half - 0.03 * W, 0.7 * W)
+    local ground = H + 1.1 * ub                   -- the keel below the edge: in the water
+    local v = walk_v(boat)
+    local overshoot = math.random() < (el.overshoot or 0.35)
+    local target = overshoot and mark + dir * 2.5 * ub or mark
+    local clip, ph, pt = "walk", "wait", 0       -- phase and its time
+    local quay_x = mark + dir * (half + 0.4 * ub) -- the quay starts past the bow
+    local far = dir > 0 and W or 0
+    -- the crowd on the quay, facing the water
+    local n = math.random(range(el.crowd_n, 3))
+    local xs = {}
+    for i = 1, n do xs[i] = quay_x + (far - quay_x) * (0.15 + 0.8 * (i - 0.5) / n) + rnd(-0.03, 0.03) * W end
+    local folk = crowd(el, dir, xs, -dir)
+    local cast = {}
+    local plank                                   -- the gangplank: {x0, y0, x1, y1}
+    local function pos(r) return a.x + dir * r[1] * ub, ground - r[2] * ub end
+    local function boat_spr(name) local s = sprite(name) if s then a.spr = s end end
+    local ev = {}                                 -- the script: {at (phase time), fn}
+    local function go(p) ph, pt = p, 0 end
+    function a.update(dt, t)
+        hush(a)
+        pt = pt + dt
+        if ph == "wait" then                      -- the crowd walks up first
+            clip = "walk"
+            if pt > (el.wait or 3) then go("in"); crowd_says(folk, el.lines_see or { "Daar is de stoomboot!" }) end
+        elseif ph == "in" then
+            local d = target - a.x
+            local sp = v * math.max(0.25, math.min(1, math.abs(d) / (2.5 * ub)))
+            if math.abs(d) <= sp * dt then
+                a.x = target
+                if overshoot then
+                    overshoot = false
+                    target = mark
+                    say(a, pick(el.lines_oops or { "Oeps!" }), 2)
+                    go("astern")
+                else
+                    go("moored")
+                    say(a, "Toet toet!", 2.5)
+                    cheer(folk, true)
+                end
+            else
+                a.x = a.x + dir * sp * dt
+            end
+            if ph == "in" and pt > 2 and math.random() < dt * 0.15 then crowd_says(folk, el.lines_wait or { "Dag Sinterklaas!" }) end
+        elseif ph == "astern" then
+            clip = "back"
+            local d = target - a.x
+            local sp = 0.5 * v
+            if pt < 1.2 then sp = 0 clip = "idle" end
+            if math.abs(d) <= sp * dt then
+                a.x = target
+                go("moored")
+                say(a, "Toet toet!", 2.5)
+                cheer(folk, true)
+            else
+                a.x = a.x - dir * sp * dt
+            end
+        elseif ph == "moored" then
+            clip = pt < 2.5 and "idle" or (pt < 2.5 + 2 * clip_len(a.spr, "wave") and "wave" or "idle")
+            if pt > 2.6 and not a.waved then a.waved = true; crowd_says(folk, el.lines_hello or { "Dag Sinterklaas!" }) end
+            if pt > 2.5 + 2 * clip_len(a.spr, "wave") + 0.5 then go("roof") end
+        elseif ph == "roof" and pt >= 0 and not a.roof_done then
+            a.roof_done = true
+            clip = "idle"
+            boat_spr("boat_sint2")
+            local rx, ry = pos(RIDERS.roof)
+            local p = new_cast(el, el.piet_roof or "piet_cs", rx, ry, dir)
+            if p then
+                cast[#cast + 1] = p
+                local lx = quay_x + dir * 0.5 * ub
+                local t0
+                p.yf = function(q)
+                    t0 = t0 or now()
+                    local s = math.min(1, (now() - t0) / 1.0)
+                    q.x = rx + (lx - rx) * s
+                    if s >= 1 then q.yf, q.ground = nil, H return H end
+                    return ry + (H - ry) * s - math.sin(math.pi * s) * 1.2 * ub
+                end
+                p.go({ { clip = "hop" }, { clip = "idle", dur = 0.5, face = -dir } })
+                say(p, "Hop!", 1.2)
+            end
+            ev = { { at = 2.2, fn = function() go("aft") end } }
+        elseif ph == "aft" and not a.aft_done then
+            a.aft_done = true
+            boat_spr("boat_sint1")
+            local rx, ry = pos(RIDERS.aft)
+            local p = new_cast(el, el.piet_aft or "piet_bs", rx, ry, dir)
+            if p then
+                cast[#cast + 1] = p
+                local wet = math.random() < (el.splash or 0.5)
+                local up = p.spr
+                local pu = unit(up)
+                local t0
+                if wet then
+                    -- the wrong way: off the stern, into the water
+                    local lx = a.x - dir * (half + 1.2 * ub)
+                    p.dir = -dir
+                    p.yf = function(q)
+                        t0 = t0 or now()
+                        local s = (now() - t0) / 1.1
+                        if s < 1 then
+                            q.x = rx + (lx - rx) * s
+                            return ry + (H + 2.2 * pu - ry) * s - math.sin(math.pi * math.min(s, 1)) * 1.0 * ub
+                        end
+                        if not q.splashed then
+                            q.splashed = true
+                            q.drops = { x = lx, y = H, t = now() }
+                            say(q, "Plons!", 1.6)
+                        end
+                        local w = now() - t0 - 1.1
+                        if w < 1.5 then return H + 2.4 * pu end                     -- under
+                        if w < 4.5 then                                             -- head up, bobbing
+                            if not q.brr then q.brr = true; say(q, pick(el.lines_wet or { "Brrr!" }), 2) end
+                            return H + 1.6 * pu + math.sin(w * 4) * 0.08 * pu
+                        end
+                        if w < 5.3 then                                             -- out, onto the quay side
+                            local s2 = (w - 4.5) / 0.8
+                            return H + 1.6 * pu * (1 - s2) - math.sin(math.pi * s2) * 0.8 * pu
+                        end
+                        q.yf, q.ground = nil, H
+                        q.dripping = now() + 8
+                        q.dir = dir
+                        return H
+                    end
+                    p.go({ { clip = "hop" }, { clip = "idle", dur = 5.3 },
+                           { clip = "walk", walk_to = quay_x + dir * 1.6 * ub, v = p.v * 1.2 },
+                           { clip = "idle", dur = 0.3, face = -dir } })
+                else
+                    local lx = quay_x + dir * 1.6 * ub
+                    p.yf = function(q)
+                        t0 = t0 or now()
+                        local s = math.min(1, (now() - t0) / 1.6)
+                        q.x = rx + (lx - rx) * s
+                        if s >= 1 then q.yf, q.ground = nil, H return H end
+                        return ry + (H - ry) * s - math.sin(math.pi * s) * 2.2 * ub
+                    end
+                    p.go({ { clip = "hop" }, { clip = "idle", dur = 0.5, face = -dir } })
+                    say(p, "Hoepla!", 1.4)
+                end
+                -- drops off him (ASS circles), while he's wet
+                p.ass = function(out)
+                    local d = p.drops
+                    if d and now() - d.t < 1.2 then          -- the splash
+                        local s = (now() - d.t) / 1.2
+                        for k = 0, 9 do
+                            local ang = math.pi * (0.1 + 0.8 * k / 9)
+                            local r = s * 0.12 * H
+                            local x = d.x + math.cos(ang) * r
+                            local y = d.y - math.sin(ang) * r * 1.4 + s * s * 0.08 * H
+                            out[#out + 1] = string.format("{\\an5\\pos(%d,%d)\\bord1\\shad0\\1c&HF0D8A0&\\3c&H805020&\\1a&H%02X&\\p1}m 0 0 b 6 0 6 9 0 9 b -6 9 -6 0 0 0{\\p0}",
+                                x, y, math.floor(255 * s))
+                        end
+                    end
+                    if p.dripping and now() < p.dripping and not p.dead then
+                        local u2 = unit(p.spr)
+                        for k = 0, 2 do
+                            local q = (now() * 1.3 + k / 3) % 1
+                            out[#out + 1] = string.format("{\\an5\\pos(%d,%d)\\bord1\\shad0\\1c&HF0D8A0&\\3c&H805020&\\p1}m 0 0 b 4 0 4 6 0 6 b -4 6 -4 0 0 0{\\p0}",
+                                p.x + (k - 1) * 0.25 * u2, H - (1.4 - 1.3 * q) * u2)
+                        end
+                    end
+                end
+            end
+            ev = { { at = (p and p.yf and 7.5) or 3, fn = function() go("sint") end } }
+        elseif ph == "sint" and not a.sint_done then
+            a.sint_done = true
+            boat_spr("boat_empty")
+            local rx, ry = pos(RIDERS.sint)
+            local gx = quay_x + dir * 0.9 * ub
+            plank = { rx - dir * 0.3 * ub, ry, gx + dir * 0.4 * ub, H }
+            local p = new_cast(el, el.sint or "sint_s", rx, ry, dir)
+            if p then
+                cast[#cast + 1] = p
+                a.sint_p = p
+                p.yf = function(q)        -- down the plank
+                    local s = math.max(0, math.min(1, (q.x - rx) / (gx - rx)))
+                    if s >= 1 then q.yf = nil return H end
+                    return ry + (H - ry) * s
+                end
+                p.go({ { clip = "walk", walk_to = gx, v = p.v * 0.7 },
+                       { clip = "turn_front", on_end = function()
+                           say(p, pick(el.lines_sint or { "Dag allemaal!" }), 3)
+                           crowd_says(folk, { "Hoera!!" })
+                       end },
+                       { clip = "wave" }, { clip = "nod" }, { clip = "idle", dur = 1 } })
+            end
+            ev = { { at = 3.5, fn = function()
+                       -- the Pieten throw pepernoten at the crowd
+                       for _, q in ipairs(cast) do
+                           if q ~= a.sint_p and q.spr.clips.throw then
+                               q.go({ { clip = "throw", face = dir, on_start = function()
+                                   mp.add_timeout(0.6, function() throw_nuts(q, folk, 5) end)
+                               end }, { clip = "idle", dur = 1 } })
+                           end
+                       end
+                   end },
+                   { at = 11, fn = function() plank = nil; go("on") end } }
+        elseif ph == "on" and not a.on_done then
+            a.on_done = true
+            cheer(folk, false)
+            crowd_says(folk, el.lines_bye or { "Dag Sint!" })
+            local nxt = walk_on(dir, el, "harbour", cast)
+            ev = { { at = 3, fn = function() crowd_off(folk, dir) end },
+                   { at = 5, fn = function() say(a, "Toet!", 1.5); go("off") end } }
+            if not nxt then S.queue = nil end
+        elseif ph == "off" then
+            clip = "walk"
+            a.x = a.x + dir * v * math.min(1, pt / 3) * dt
+            if (dir > 0 and a.x - half > W) or (dir < 0 and a.x + half < 0) then a.dead = true end
+        end
+        if ph ~= "wait" and ph ~= "in" and ph ~= "astern" and ph ~= "off" then clip = clip == "wave" and "wave" or "idle" end
+        for i = #ev, 1, -1 do
+            local e = ev[i]
+            if pt >= e.at then table.remove(ev, i); e.fn() end
+        end
+        if a.dead then return false end
+        local frame = clip_frame(a.spr, clip, ph == "moored" and math.max(0, pt - 2.5) % (clip_len(a.spr, "wave") + 0.01) or t)
+        local l = layer(a.spr, frame, dir < 0, a.x, ground)
+        a.cx = a.x
+        return true, l.x, l.y, l.frame, l.variant
+    end
+    -- the gangplank, drawn under the people
+    a.ass = function(out)
+        if not plank then return end
+        local x0, y0, x1, y1 = plank[1], plank[2], plank[3], plank[4]
+        local th = 0.012 * H
+        out[#out + 1] = string.format("{\\an7\\pos(0,0)\\bord2\\shad0\\1c&H2A5A8C&\\3c&H10203A&\\p1}m %d %d l %d %d l %d %d l %d %d{\\p0}",
+            x0, y0, x1, y1, x1, y1 + th, x0, y0 + th)
+    end
+    a.leave = function() go("off") end
+    return a
+end
+
+-- town hall / shop: a building rises behind (when its art is there), Sint and the Pieten walk in
+local function visit(el, stage, h)
+    local W, H = E.W(), E.H()
+    local dir = (h and h.dir) or (math.random() < 0.5 and 1 or -1)
+    local bspr = sprite(stage == "townhall" and (el.townhall or "townhall") or (el.shop or "shop"))
+    local sint = sprite(el.sint or "sint_s")
+    if not sint then return nil end
+    local a = { el = el, spr = bspr or sint, tc = 0, unique = true, sint = "intocht", backdrop = 1 }
+    local bx = W * (dir > 0 and 0.6 or 0.4)
+    local rise = 0
+    local folk = {}
+    local n = math.random(range(el.crowd_n, 3))
+    local xs = {}
+    for i = 1, n do xs[i] = W * (0.1 + 0.8 * (i - 0.5) / n) + rnd(-0.03, 0.03) * W end
+    folk = crowd(el, -dir, xs, nil)
+    local cast = {}
+    local function enter(name, x, delay)
+        local p = new_cast(el, name, dir > 0 and -unit(sprite(name) or sint) * (1 + delay) or W + unit(sprite(name) or sint) * (1 + delay), H, dir)
+        if p then
+            p.go({ { clip = "walk", walk_to = x }, { clip = "idle", dur = 0.3, face = -dir } })
+            cast[#cast + 1] = p
+        end
+        return p
+    end
+    local ph, pt = "rise", 0
+    local s_p, ev = nil, {}
+    function a.update(dt, t)
+        pt = pt + dt
+        if ph == "rise" then
+            rise = math.min(1, pt / 3)
+            if pt > 3 then
+                ph, pt = "come", 0
+                s_p = enter(el.sint or "sint_s", bx, 0)
+                enter(el.piet_roof or "piet_cs", bx - dir * 0.12 * W, 1.2)
+                enter(el.piet_aft or "piet_bs", bx + dir * 0.12 * W, 2.4)
+                for _, f in ipairs(folk) do f.dir = dir > 0 and (f.x < bx and 1 or -1) or (f.x < bx and 1 or -1) end
+                cheer(folk, true)
+                crowd_says(folk, el.lines_hello or { "Dag Sinterklaas!" })
+            end
+        elseif ph == "come" and s_p and not s_p.steps[1] then
+            ph, pt = "show", 0
+            if stage == "townhall" and bspr then
+                -- Sint on the balcony: in at the door, up there a moment later
+                local by = H - (bspr.h * (el.balcony or 0.52))
+                s_p.go({ { clip = "turn_front" }, { clip = "idle", dur = 0.4, on_end = function()
+                            s_p.yf = function() return by end
+                        end },
+                         { clip = "wave" }, { clip = "wave" }, { clip = "nod" },
+                         { clip = "idle", dur = 1.5, on_end = function() s_p.yf = nil end } })
+                ev = { { at = 2, fn = function() say(s_p, pick(el.lines_balcony or { "Dag kinderen!" }), 3) end } }
+            elseif bspr then
+                -- the shop: Sint goes in (gone a moment), comes out again
+                s_p.go({ { clip = "turn_front" }, { clip = "idle", dur = 0.3, on_end = function() s_p.hidden = true end },
+                         { clip = "idle", dur = 4, on_end = function() s_p.hidden = false; say(s_p, pick(el.lines_shop or { "Wat een mooie winkel!" }), 3) end },
+                         { clip = "wave" }, { clip = "nod" } })
+                ev = {}
+            else
+                s_p.go({ { clip = "turn_front" }, { clip = "wave" }, { clip = "nod" } })
+            end
+            for _, q in ipairs(cast) do
+                if q ~= s_p and q.spr.clips.throw then
+                    ev[#ev + 1] = { at = rnd(2, 5), fn = function()
+                        q.go({ { clip = "throw", face = q.x < W / 2 and 1 or -1, on_start = function()
+                            mp.add_timeout(0.6, function() throw_nuts(q, folk, 4) end)
+                        end }, { clip = "idle", dur = 1 } })
+                    end }
+                end
+            end
+            ev[#ev + 1] = { at = 12, fn = function()
+                cheer(folk, false)
+                crowd_says(folk, el.lines_bye or { "Dag Sint!" })
+                walk_on(dir, el, stage, cast)
+                ph = "sink"
+            end }
+            ev[#ev + 1] = { at = 15, fn = function() crowd_off(folk, -dir) end }
+        elseif ph == "sink" then
+            if pt > 18 then rise = math.max(0, rise - dt / 3) end
+            if pt > 22 then a.dead = true end
+        end
+        for i = #ev, 1, -1 do
+            local e = ev[i]
+            if pt >= e.at then table.remove(ev, i); e.fn() end
+        end
+        if s_p and s_p.hidden then s_p.hide_t = true end
+        if a.dead then return false end
+        if not bspr then return true, -10000, -10000, 0, false end
+        local l = layer(bspr, 0, false, bx, H + bspr.h * (1 - rise))
+        a.cx = bx
+        return true, l.x, l.y, l.frame, l.variant
+    end
+    -- the shop's sign: lettering of our own (the AI art has a blank sign board)
+    a.ass = function(out)
+        if stage ~= "shop" or not bspr or not el.shop_sign or rise < 0.98 then return end
+        local fs = math.floor(bspr.h * (el.sign_size or 0.08))
+        out[#out + 1] = string.format("{\\an5\\pos(%d,%d)\\fs%d\\b1\\bord2\\shad0\\1c&HFFFFFF&\\3c&H101060&\\fnDejaVu Sans}%s",
+            bx, H - bspr.h * (el.sign_y or 0.62), fs, el.shop_sign)
+    end
+    a.leave = function() ph, pt = "sink", 17 end
+    return a
+end
+
+function S.intocht(el, spr, h)
+    local stage = (h and h.stage) or S.force_stage or "harbour"
+    S.force_stage = nil
+    if stage == "harbour" then return harbour(el, spr, h) end
+    return visit(el, stage, h)
+end
+
+-- the next stage: on this screen after a pause (a room hands it on: see walk_on)
+local function tick_queue()
+    local q = S.queue
+    if not q or now() < q.at then return end
+    S.queue = nil
+    for _, el in ipairs(E.M() and E.M().elements or {}) do
+        if el.type == "intocht" and E.elements()[el] then
+            local a = visit(el, q.stage, { dir = q.dir })
+            if a then E.add(a, el) end
+            return
+        end
+    end
+end
+
+local function force(t, stage)
+    for _, el in ipairs(E.M() and E.M().elements or {}) do
+        if el.type == t and E.elements()[el] then
+            S.force_stage = stage
+            E.elements()[el].next, E.elements()[el].force = 0, true
+            return el
+        end
+    end
+end
+
+function S.install(api)
+    E = api
+    E.spawn.telescope = S.telescope
+    E.spawn.intocht = S.intocht
+    mp.add_forced_key_binding("Ctrl+F11", "sint-intocht", function() force("intocht", "harbour") end)
+    mp.add_forced_key_binding("Alt+F11", "sint-townhall", function() force("intocht", "townhall") end)
+    mp.add_forced_key_binding("Alt+F12", "sint-shop", function() force("intocht", "shop") end)
+    mp.add_forced_key_binding("Ctrl+F12", "sint-telescope", function() force("telescope") end)
+    mp.add_periodic_timer(0.5, function() if E.M() then pcall(tick_queue) end end)
+end
+
+return S

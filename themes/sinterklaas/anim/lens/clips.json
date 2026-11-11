@@ -1,0 +1,25 @@
+{
+ "view": "front",
+ "model": "spyglass.py",
+ "clips": {
+  "look": {
+   "files": "look_*.png",
+   "count": 96,
+   "fps": 12,
+   "loop": false,
+   "stride": 0.0
+  },
+  "sea": {
+   "files": "sea_*.png",
+   "count": 24,
+   "fps": 12,
+   "loop": true,
+   "stride": 0.0
+  }
+ },
+ "unit_px": 420,
+ "origin_px": [
+  210.0,
+  420
+ ]
+}

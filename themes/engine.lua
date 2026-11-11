@@ -6465,6 +6465,9 @@ end
 -- St Maarten: the planner's sense of what to put on next (stm_plan.lua; see gag_use)
 hooks.stm_plan = load_module("stm_plan.lua")
 if hooks.stm_plan and hooks.stm and hooks.stm.api then hooks.gag_use = hooks.stm_plan.install(hooks.stm.api) end
+-- Sinterklaas: the arrival tour and the telescope day (sinterklaas.lua), on the same API
+hooks.sint = load_module("sinterklaas.lua")
+if hooks.sint and hooks.sint.install and hooks.stm and hooks.stm.api then hooks.sint.install(hooks.stm.api) end
 local cat_next = {}  -- element name -> time the next cat may come
 local cat_dir        -- (preview key) the next cat walks this way
 

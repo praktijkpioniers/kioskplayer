@@ -68,9 +68,238 @@
    "file": "presents_b.png",
    "height": 0.13,
    "solid": true
+  },
+  "boat_full": {
+   "anim": "anim/boat_full",
+   "unit": 0.06
+  },
+  "boat_sint2": {
+   "anim": "anim/boat_sint2",
+   "unit": 0.06
+  },
+  "boat_sint1": {
+   "anim": "anim/boat_sint1",
+   "unit": 0.06
+  },
+  "boat_empty": {
+   "anim": "anim/boat_empty",
+   "unit": 0.06
+  },
+  "sint_s": {
+   "anim": "anim/sint",
+   "unit": 0.06
+  },
+  "piet_bs": {
+   "anim": "anim/piet_b",
+   "unit": 0.06
+  },
+  "piet_cs": {
+   "anim": "anim/piet_c",
+   "unit": 0.06
+  },
+  "kid_s0": {
+   "anim": "../stmaarten/anim/kid_00",
+   "unit": 0.042
+  },
+  "kid_s2": {
+   "anim": "../stmaarten/anim/kid_02",
+   "unit": 0.042
+  },
+  "kid_s4": {
+   "anim": "../stmaarten/anim/kid_04",
+   "unit": 0.042
+  },
+  "kid_s7": {
+   "anim": "../stmaarten/anim/kid_07",
+   "unit": 0.042
+  },
+  "kid_s9": {
+   "anim": "../stmaarten/anim/kid_09",
+   "unit": 0.042
+  },
+  "kid_s12": {
+   "anim": "../stmaarten/anim/kid_12",
+   "unit": 0.042
+  },
+  "juf_s": {
+   "anim": "../stmaarten/anim/juf",
+   "unit": 0.055
+  },
+  "meester_s": {
+   "anim": "../stmaarten/anim/meester",
+   "unit": 0.055
+  },
+  "lens": {
+   "anim": "anim/lens",
+   "unit": 0.34
+  },
+  "spyglass": {
+   "file": "spyglass.png",
+   "height": 0.026
+  },
+  "kid_t0": {
+   "anim": "../stmaarten/anim/kid_00",
+   "unit": 0.065
+  },
+  "kid_t2": {
+   "anim": "../stmaarten/anim/kid_02",
+   "unit": 0.065
+  },
+  "kid_t4": {
+   "anim": "../stmaarten/anim/kid_04",
+   "unit": 0.065
+  },
+  "kid_t7": {
+   "anim": "../stmaarten/anim/kid_07",
+   "unit": 0.065
+  },
+  "kid_t9": {
+   "anim": "../stmaarten/anim/kid_09",
+   "unit": 0.065
+  },
+  "kid_t12": {
+   "anim": "../stmaarten/anim/kid_12",
+   "unit": 0.065
   }
  },
  "elements": [
+  {
+   "_doc": "the day before the arrival: a child with a spyglass spots the steamboat on its way (sinterklaas.lua)",
+   "type": "telescope",
+   "events": [
+    "sinterklaas-telescope"
+   ],
+   "sprite": "lens",
+   "kids": [
+    "kid_t0",
+    "kid_t2",
+    "kid_t4",
+    "kid_t7",
+    "kid_t9",
+    "kid_t12"
+   ],
+   "glass": "spyglass",
+   "min": 1,
+   "every": [
+    120,
+    240
+   ],
+   "delay": [
+    5,
+    20
+   ],
+   "max_active": 1,
+   "video_min": 5,
+   "say": true,
+   "wrong_way": 0.3,
+   "lines": [
+    "De stoomboot!",
+    "Daar is hij! De stoomboot!",
+    "Morgen komt Sinterklaas!",
+    "Ik zie de stoomboot!"
+   ],
+   "lines_nothing": [
+    "Niks...",
+    "Alleen maar water...",
+    "Hmm, niks te zien."
+   ],
+   "group": [
+    "scenes"
+   ]
+  },
+  {
+   "_doc": "the arrival day: the tour harbour -> town hall -> shop (sinterklaas.lua)",
+   "type": "intocht",
+   "events": [
+    "sinterklaas-intocht"
+   ],
+   "sprite": "boat_full",
+   "min": 1,
+   "every": [
+    200,
+    400
+   ],
+   "delay": [
+    10,
+    30
+   ],
+   "max_active": 1,
+   "video_min": 6,
+   "say": true,
+   "say_y": 0.3,
+   "crowd": [
+    "kid_s0",
+    "kid_s2",
+    "kid_s4",
+    "kid_s7",
+    "kid_s9",
+    "kid_s12",
+    "juf_s",
+    "meester_s"
+   ],
+   "crowd_n": [
+    3,
+    5
+   ],
+   "sint": "sint_s",
+   "piet_roof": "piet_cs",
+   "piet_aft": "piet_bs",
+   "overshoot": 0.35,
+   "splash": 0.5,
+   "townhall": "townhall",
+   "shop": "shop",
+   "shop_sign": "HEMA",
+   "balcony": 0.52,
+   "lines_see": [
+    "Daar is de stoomboot!",
+    "Kijk! De boot!",
+    "Hij komt eraan!"
+   ],
+   "lines_wait": [
+    "Dag Sinterklaas!",
+    "Hoi Piet!",
+    "Sinterklaas!"
+   ],
+   "lines_hello": [
+    "Dag Sinterklaas!",
+    "Welkom Sint!",
+    "Hoera!"
+   ],
+   "lines_oops": [
+    "Oeps!",
+    "Te ver!",
+    "Achteruit!"
+   ],
+   "lines_wet": [
+    "Brrr!",
+    "Koud water!",
+    "Oei, nat!"
+   ],
+   "lines_sint": [
+    "Dag allemaal!",
+    "Wat fijn dat jullie er zijn!",
+    "Dag kinderen!"
+   ],
+   "lines_balcony": [
+    "Dag kinderen!",
+    "Wat zijn jullie met veel!"
+   ],
+   "lines_shop": [
+    "Wat een mooie winkel!",
+    "Ik heb iets lekkers gekocht!"
+   ],
+   "lines_bye": [
+    "Dag Sint!",
+    "Dag Piet!",
+    "Tot ziens!"
+   ],
+   "group": [
+    "sint",
+    "piet",
+    "walker",
+    "scenes"
+   ]
+  },
   {
    "_doc": "a Piet walks in, does a thing or two (waves, hops, throws pepernoten), walks on (to the screen next door in a room)",
    "type": "performer",
@@ -116,6 +345,9 @@
    "group": [
     "piet",
     "walker"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
    ]
   },
   {
@@ -164,6 +396,9 @@
    "group": [
     "piet",
     "walker"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
    ]
   },
   {
@@ -205,6 +440,9 @@
    "group": [
     "sint",
     "walker"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
    ]
   },
   {
@@ -246,6 +484,9 @@
    "group": [
     "sint",
     "walker"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
    ]
   },
   {
@@ -328,6 +569,9 @@
    "sprites": [
     "presents",
     "presents_b"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
    ]
   },
   {
@@ -406,6 +650,9 @@
    "sprites": [
     "presents",
     "presents_b"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
    ]
   }
  ],

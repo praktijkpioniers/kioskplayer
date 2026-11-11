@@ -1,0 +1,14 @@
+{
+ "_doc": "The steamboat empty (everyone ashore): the same canvas as steamboat_full.json",
+ "image": "themes/sinterklaas/art/steamboat.png",
+ "height_units": 6.0,
+ "funnel": [
+  0.4,
+  0.04
+ ],
+ "speed": 0.9,
+ "smoke": "#c9c4be",
+ "riders": [],
+ "frames": 24,
+ "headroom": 0.6
+}

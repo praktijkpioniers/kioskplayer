@@ -1,0 +1,32 @@
+{
+ "_doc": "The steamboat moored, the roof Piet jumped off: the same canvas as steamboat_full.json",
+ "image": "themes/sinterklaas/art/steamboat.png",
+ "height_units": 6.0,
+ "funnel": [
+  0.4,
+  0.04
+ ],
+ "speed": 0.9,
+ "smoke": "#c9c4be",
+ "riders": [
+  {
+   "anim": "themes/sinterklaas/anim/sint",
+   "x": 0.74,
+   "deck": 0.63,
+   "behind": true
+  },
+  {
+   "anim": "themes/sinterklaas/anim/piet_b",
+   "x": 0.13,
+   "deck": 0.62,
+   "behind": true,
+   "phase": 5
+  }
+ ],
+ "frames": 24,
+ "headroom": 0.6,
+ "clips": [
+  "idle",
+  "wave"
+ ]
+}

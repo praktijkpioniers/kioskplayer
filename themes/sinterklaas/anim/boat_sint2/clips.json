@@ -1,0 +1,25 @@
+{
+ "view": "front",
+ "model": "boat.py steamboat_sint2.json",
+ "clips": {
+  "idle": {
+   "files": "idle_*.png",
+   "count": 24,
+   "fps": 12,
+   "loop": true,
+   "stride": 0.0
+  },
+  "wave": {
+   "files": "wave_*.png",
+   "count": 24,
+   "fps": 12,
+   "loop": false,
+   "stride": 0.0
+  }
+ },
+ "unit_px": 47.0,
+ "origin_px": [
+  244.5,
+  442.54
+ ]
+}
