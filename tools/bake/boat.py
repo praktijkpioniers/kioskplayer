@@ -83,12 +83,12 @@ def main():
                        "phase": int(r.get("phase", 0)), "x": r.get("x", 0.45) * bw, "deck": r.get("deck", 0.5) * bh})
     rider = riders[0] if riders else None
 
-    def frame(i, n, drift, rclip, ri, bob=1.0):
+    def frame(i, n, drift, rclip, ri, bob=1.0, smoke=True):
         t = i / n                                         # 0..1 over the loop
         im = Image.new("RGBA", (CW, CH))
         # smoke behind everything: puffs leave every n/4 frames and live a whole loop
         period = n / 4
-        for p in range(8):
+        for p in range(8 if smoke else 0):
             age = ((i - p * period) % n) / n              # 0 new .. 1 gone
             if p * period >= n and age < 0:
                 continue
@@ -128,7 +128,8 @@ def main():
     meta = {}
     n = int(spec.get("frames", 48))
     # back: going astern (the smoke blows forward)
-    plans = {"walk": (n, 1.0, "idle", True), "idle": (n, 0.15, "idle", True), "back": (n, -0.8, "idle", True)}
+    plans = {"walk": (n, 1.0, "idle", True), "idle": (n, 0.15, "idle", True), "back": (n, -0.8, "idle", True),
+             "stall": (n, 0.0, "idle", True)}           # stall: the engine died - no smoke
     if rider:
         plans["wave"] = (n, 0.15, "wave", False)
     if spec.get("clips"):                 # only these (a boat half emptied lies still: "idle")
@@ -136,7 +137,7 @@ def main():
     for name, (cnt, drift, rclip, loop) in plans.items():
         for i in range(cnt):
             rc, ri = rclip, i
-            frame(i, cnt, drift, rc, ri, bob=1.0 if name == "walk" else 0.6).save(out / f"{name}_{i:04d}.png", optimize=True)
+            frame(i, cnt, drift, rc, ri, bob=1.0 if name == "walk" else 0.6, smoke=name != "stall").save(out / f"{name}_{i:04d}.png", optimize=True)
         meta[name] = {"files": f"{name}_*.png", "count": cnt, "fps": FPS, "loop": loop,
                       "stride": round(speed * cnt / FPS, 3) if name == "walk" else 0.0}
     json.dump({"view": "front", "model": "boat.py " + Path(sys.argv[1]).name, "clips": meta, "unit_px": px,

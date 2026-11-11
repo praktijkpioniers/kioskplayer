@@ -8,8 +8,10 @@
 --     way first: nothing but sea, "Niks...", it turns round.
 --   intocht (the arrival day): a tour in stages, one per screen in a room (handed on to the screen next
 --     door; on one screen one after the other):
---     harbour: parents and children on the quay, waiting, waving; the steamboat sails in, toots, (now and
---       then overshoots its spot and goes astern, "Oeps!"), Sint waves from the deck. The Pieten jump
+--     harbour: parents and children on the quay, waiting, waving; the steamboat sails in (now and then its
+--       engine dies halfway, "Puf... puf...": the Monteurpiet swims out, climbs on the cabin roof, bangs it
+--       with his spanner - klong! - a big puff and on they go), toots, (now and then overshoots its spot
+--       and goes astern, "Oeps!"), Sint waves from the deck. The Pieten jump
 --       ashore (the one aft now and then jumps the wrong way: into the water, "Plons!", up again,
 --       dripping), Sint comes down the gangplank, waves to everyone, the Pieten throw pepernoten. Then
 --       Sint and the Pieten walk on (to the town hall), the crowd waves, the empty boat sails off.
@@ -61,6 +63,24 @@ local function layer(spr, frame, mirror, cx, ground, dy)
 end
 local function sprite(name) return E.M().sprites[name] end
 local function text(t) return { text = t } end
+-- an ASS drawing of a circle of radius r round (0, 0)
+local function circle(r)
+    local c = 0.552 * r
+    local P = { { 0, -r }, { c, -r }, { r, -c }, { r, 0 }, { r, c }, { c, r }, { 0, r }, { -c, r }, { -r, c },
+                { -r, 0 }, { -r, -c }, { -c, -r }, { 0, -r } }
+    local out = { string.format("m %d %d", P[1][1], P[1][2]) }
+    for k = 2, #P, 3 do
+        out[#out + 1] = string.format("b %d %d %d %d %d %d", P[k][1], P[k][2], P[k + 1][1], P[k + 1][2], P[k + 2][1], P[k + 2][2])
+    end
+    return table.concat(out, " ")
+end
+-- own drawing (a.ass) must never take the engine's frame down: errors are logged, the drawing skipped
+local function safe_ass(f)
+    return function(out, t)
+        local ok, err = pcall(f, out, t)
+        if not ok then mp.msg.warn("sinterklaas.lua drawing: " .. tostring(err)) end
+    end
+end
 
 -- a talking actor: says t for dur seconds (the engine draws one balloon at a time)
 local function say(a, t, dur)
@@ -306,12 +326,19 @@ local function harbour(el, boat, h)
     local dir = a.dir
     local half = 0.5 * BOAT_W * ub
     a.x = dir > 0 and -half - 0.1 * W or W + half + 0.1 * W
-    local mark = dir > 0 and math.max(half + 0.03 * W, 0.3 * W) or math.min(W - half - 0.03 * W, 0.7 * W)
+    local mark = dir > 0 and math.max(half + 0.03 * W, 0.38 * W) or math.min(W - half - 0.03 * W, 0.62 * W)
     local ground = H + 1.1 * ub                   -- the keel below the edge: in the water
     local v = walk_v(boat)
     local overshoot = math.random() < (el.overshoot or 0.35)
     local target = overshoot and mark + dir * 2.5 * ub or mark
     local clip, ph, pt = "walk", "wait", 0       -- phase and its time
+    -- the breakdown: halfway in the engine dies (no smoke), the Monteurpiet swims out, climbs aboard,
+    -- bangs on it with his spanner - klong! - a big puff, and on they go (he rides along and comes ashore)
+    local breakdown = math.random() < (el.breakdown or 0.35) and sprite(el.monteur or "piet_monteur_s") ~= nil
+    -- (where: the whole boat on screen, short of its mark)
+    local stall_x = dir > 0 and math.min(mark - 0.08 * W, math.max(half + 0.02 * W, mark - 0.2 * W))
+                            or math.max(mark + 0.08 * W, math.min(W - half - 0.02 * W, mark + 0.2 * W))
+    local monteur, poof_t = nil, nil
     local quay_x = mark + dir * (half + 0.4 * ub) -- the quay starts past the bow
     local far = dir > 0 and W or 0
     -- the crowd on the quay, facing the water
@@ -331,6 +358,66 @@ local function harbour(el, boat, h)
         if ph == "wait" then                      -- the crowd walks up first
             clip = "walk"
             if pt > (el.wait or 3) then go("in"); crowd_says(folk, el.lines_see or { "Daar is de stoomboot!" }) end
+        elseif ph == "in" and breakdown and (a.x - stall_x) * dir >= 0 then
+            breakdown = false
+            go("stall")
+            say(a, "Puf... puf... puf...", 2.5)
+        elseif ph == "stall" then
+            clip = "stall"
+            if pt > 3 and not a.oh then a.oh = true; crowd_says(folk, el.lines_stall or { "Oh nee!" }) end
+            if pt > 5 and not monteur then
+                -- he swims out from the quay: his head in the water, strokes splashing
+                local ms = sprite(el.monteur or "piet_monteur_s")
+                local mu = unit(ms)
+                monteur = new_cast(el, el.monteur or "piet_monteur_s", far + dir * 0.5 * mu, H + 1.55 * mu, -dir)
+                if monteur then
+                    local q = monteur
+                    q.swim = true
+                    local roof = deck(0.28, 0.44)
+                    local function on_boat() return a.x + dir * roof[1] * ub, ground - roof[2] * ub end
+                    q.yf = function(m)
+                        if m.swim then
+                            local bow = a.x + dir * (half + 0.3 * ub)
+                            local tn = now()
+                            m.sv = m.sv or math.max(1.2 * m.v, math.abs(m.x - bow) / (el.swim_s or 8))
+                            m.x = m.x - dir * m.sv * math.min(0.2, tn - (m.lt or tn))
+                            m.lt = tn
+                            if (m.x - bow) * dir <= 0 then
+                                m.swim, m.climb_t = false, now()
+                                say(m, pick(el.lines_monteur or { "Ik kom eraan!" }), 1.8)
+                            end
+                            return H + 1.55 * mu + math.sin(now() * 6) * 0.06 * mu
+                        end
+                        local rx, ry = on_boat()
+                        if m.climb_t then
+                            local s2 = math.min(1, (now() - m.climb_t) / 1.2)
+                            local x0 = a.x + dir * (half + 0.3 * ub)
+                            m.x = x0 + (rx - x0) * s2
+                            if s2 >= 1 then m.climb_t = nil; m.on_roof = true; m.go(m.fix_steps) end
+                            return (H + 1.55 * mu) + (ry - H - 1.55 * mu) * s2 - math.sin(math.pi * s2) * 1.5 * ub
+                        end
+                        m.x = rx
+                        return ry
+                    end
+                    q.fix_steps = {
+                        { clip = "idle", dur = 0.5, face = -dir },
+                        { clip = "bang", on_start = function() say(q, "Klong!", 1) end },
+                        { clip = "bang", on_start = function() say(q, "Klong!", 1) end },
+                        { clip = "fix", on_start = function() say(q, pick(el.lines_fix or { "Even kijken..." }), 1.8) end },
+                        { clip = "bang", on_start = function() say(q, "KLONG!", 1.2) end,
+                          on_end = function() poof_t = now(); say(a, "POEF!", 1.5); go("in") end },
+                        { clip = "idle", dur = 0.6, face = dir }, { clip = "wave" } }
+                    q.go({ { clip = "idle", dur = 999 } })    -- (swimming: the yf moves him)
+                    q.ass = safe_ass(function(out)             -- strokes splashing round his head
+                        if not q.swim or q.dead then return end
+                        for k = 0, 2 do
+                            local ph2 = (now() * 2.2 + k / 3) % 1
+                            out[#out + 1] = string.format("{\\an5\\pos(%d,%d)\\bord1\\shad0\\1c&HF0D8A0&\\3c&H805020&\\1a&H%02X&\\p1}m 0 0 b 5 0 5 7 0 7 b -5 7 -5 0 0 0{\\p0}",
+                                q.x + dir * (0.3 + 0.2 * k) * mu, H - 0.15 * mu - math.sin(ph2 * math.pi) * 0.35 * mu, math.floor(255 * ph2))
+                        end
+                    end)
+                end
+            end
         elseif ph == "in" then
             local d = target - a.x
             local sp = v * math.max(0.25, math.min(1, math.abs(d) / (2.5 * ub)))
@@ -386,6 +473,24 @@ local function harbour(el, boat, h)
                 end
                 p.go({ { clip = "hop" }, { clip = "idle", dur = 0.5, face = -dir } })
                 say(p, "Hop!", 1.2)
+            end
+            if monteur and monteur.on_roof and not monteur.dead then
+                -- the Monteurpiet comes ashore too, a moment after
+                local m = monteur
+                mp.add_timeout(1.0, function()
+                    if m.dead then return end
+                    local x0, y0 = m.x, ground - deck(0.28, 0.44)[2] * ub
+                    local lx = quay_x + dir * 2.6 * ub
+                    local t1 = now()
+                    m.yf = function(q)
+                        local s2 = math.min(1, (now() - t1) / 1.2)
+                        q.x = x0 + (lx - x0) * s2
+                        if s2 >= 1 then q.yf, q.ground = nil, H return H end
+                        return y0 + (H - y0) * s2 - math.sin(math.pi * s2) * 1.6 * ub
+                    end
+                    m.go({ { clip = "hop" }, { clip = "idle", dur = 0.5, face = -dir } })
+                end)
+                cast[#cast + 1] = m
             end
             ev = { { at = 2.2, fn = function() go("aft") end } }
         elseif ph == "aft" and not a.aft_done then
@@ -446,7 +551,7 @@ local function harbour(el, boat, h)
                     say(p, "Hoepla!", 1.4)
                 end
                 -- drops off him (ASS circles), while he's wet
-                p.ass = function(out)
+                p.ass = safe_ass(function(out)
                     local d = p.drops
                     if d and now() - d.t < 1.2 then          -- the splash
                         local s = (now() - d.t) / 1.2
@@ -467,7 +572,7 @@ local function harbour(el, boat, h)
                                 p.x + (k - 1) * 0.25 * u2, H - (1.4 - 1.3 * q) * u2)
                         end
                     end
-                end
+                end)
             end
             ev = { { at = (p and p.yf and 7.5) or 3, fn = function() go("sint") end } }
         elseif ph == "sint" and not a.sint_done then
@@ -516,7 +621,7 @@ local function harbour(el, boat, h)
             a.x = a.x + dir * v * math.min(1, pt / 3) * dt
             if (dir > 0 and a.x - half > W) or (dir < 0 and a.x + half < 0) then a.dead = true end
         end
-        if ph ~= "wait" and ph ~= "in" and ph ~= "astern" and ph ~= "off" then clip = clip == "wave" and "wave" or "idle" end
+        if ph ~= "wait" and ph ~= "in" and ph ~= "astern" and ph ~= "off" and ph ~= "stall" then clip = clip == "wave" and "wave" or "idle" end
         for i = #ev, 1, -1 do
             local e = ev[i]
             if pt >= e.at then table.remove(ev, i); e.fn() end
@@ -527,14 +632,26 @@ local function harbour(el, boat, h)
         a.cx = a.x
         return true, l.x, l.y, l.frame, l.variant
     end
-    -- the gangplank, drawn under the people
-    a.ass = function(out)
+    -- the gangplank, drawn under the people; the big puff when the engine starts again
+    a.ass = safe_ass(function(out)
+        if poof_t and now() - poof_t < 2.5 then
+            local s2 = (now() - poof_t) / 2.5
+            local fx_ = a.x + dir * (0.40 - 0.5) * BOAT_W * ub
+            local fy_ = ground - (0.97 - 0.04) * BOAT_H * ub
+            for k = 0, 5 do
+                local r = (0.25 + 0.9 * s2) * ub * (1 - k * 0.1)
+                local x = fx_ - dir * k * 0.35 * ub * s2 + math.sin(k * 2.1) * 0.3 * ub
+                local y = fy_ - (0.4 + 2.2 * s2) * ub * (1 + k * 0.25)
+                out[#out + 1] = string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\blur3\\1c&H505050&\\1a&H%02X&\\p1}%s{\\p0}",
+                    x, y, math.floor(40 + 200 * s2), circle(r))
+            end
+        end
         if not plank then return end
         local x0, y0, x1, y1 = plank[1], plank[2], plank[3], plank[4]
         local th = 0.012 * H
         out[#out + 1] = string.format("{\\an7\\pos(0,0)\\bord2\\shad0\\1c&H2A5A8C&\\3c&H10203A&\\p1}m %d %d l %d %d l %d %d l %d %d{\\p0}",
             x0, y0, x1, y1, x1, y1 + th, x0, y0 + th)
-    end
+    end)
     a.leave = function() go("off") end
     return a
 end
@@ -630,12 +747,12 @@ local function visit(el, stage, h)
         return true, l.x, l.y, l.frame, l.variant
     end
     -- the shop's sign: lettering of our own (the AI art has a blank sign board)
-    a.ass = function(out)
+    a.ass = safe_ass(function(out)
         if stage ~= "shop" or not bspr or not el.shop_sign or rise < 0.98 then return end
         local fs = math.floor(bspr.h * (el.sign_size or 0.08))
         out[#out + 1] = string.format("{\\an5\\pos(%d,%d)\\fs%d\\b1\\bord2\\shad0\\1c&HFFFFFF&\\3c&H101060&\\fnDejaVu Sans}%s",
             bx, H - bspr.h * (el.sign_y or 0.62), fs, el.shop_sign)
-    end
+    end)
     a.leave = function() ph, pt = "sink", 17 end
     return a
 end

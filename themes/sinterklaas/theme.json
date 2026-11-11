@@ -160,6 +160,10 @@
   "kid_t12": {
    "anim": "../stmaarten/anim/kid_12",
    "unit": 0.065
+  },
+  "piet_monteur_s": {
+   "anim": "anim/piet_monteur",
+   "unit": 0.06
   }
  },
  "elements": [
@@ -244,7 +248,7 @@
    "sint": "sint_s",
    "piet_roof": "piet_cs",
    "piet_aft": "piet_bs",
-   "overshoot": 0.35,
+   "overshoot": 0.3,
    "splash": 0.5,
    "townhall": "townhall",
    "shop": "shop",
@@ -298,6 +302,22 @@
     "piet",
     "walker",
     "scenes"
+   ],
+   "monteur": "piet_monteur_s",
+   "breakdown": 0.35,
+   "lines_stall": [
+    "Oh nee!",
+    "Hij doet het niet meer!",
+    "De motor!"
+   ],
+   "lines_monteur": [
+    "Ik kom eraan!",
+    "Monteurpiet komt!"
+   ],
+   "lines_fix": [
+    "Even kijken...",
+    "Hmm...",
+    "Aha!"
    ]
   },
   {

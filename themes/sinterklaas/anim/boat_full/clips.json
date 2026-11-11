@@ -23,6 +23,13 @@
    "loop": true,
    "stride": 0.0
   },
+  "stall": {
+   "files": "stall_*.png",
+   "count": 24,
+   "fps": 12,
+   "loop": true,
+   "stride": 0.0
+  },
   "wave": {
    "files": "wave_*.png",
    "count": 24,
