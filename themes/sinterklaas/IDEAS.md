@@ -39,6 +39,55 @@ Keys: `1`..`9` set the level, `0` back to the calendar, `v` idle/video, `s` brin
 
 Props (shoe, presents, letter, pepernoten) are AI images (homeai, project kiosk-sinterklaas, job 22fe3a1a80db), trimmed to their alpha.
 
+## Calendar days (themes/events.json)
+
+- **sinterklaas-telescope** (the day before the arrival, 2026-11-13, level 5, `own_only`): only the telescope -
+  a child with a spyglass sees the steamboat on the horizon in a round view (tools/bake/spyglass.py). Preview: Ctrl+F12.
+- **sinterklaas-intocht** (2026-11-14, level 6): the arrival tour in themes/sinterklaas.lua. Harbour: crowd on the
+  quay, the steamboat (tools/bake/boat.py: boat_full / boat_sint2 / boat_sint1 / boat_empty, the same canvas) sails
+  in - sometimes its engine dies and the Monteurpiet swims out and bangs it going again, sometimes it overshoots
+  and goes astern - Pieten jump ashore (one sometimes off the stern into the water), Sint down the gangplank,
+  pepernoten, on to the town hall (Sint on the balcony) and the shop (sign lettering by the engine: `shop_sign`).
+  On several screens each stage goes to the screen next door; on one, one after the other. The regular Sint/Piet
+  performers and the presents stay off that day (`not_events`). Preview: Ctrl+F11 (harbour), Alt+F11 (town hall),
+  Alt+F12 (shop). Sim: `KIOSKSIM_EVENT=sinterklaas-intocht` for drive.py.
+- The arrival cast is small (unit 0.06, kids 0.042): sprites `*_s`; the telescope kids `kid_t*` are bigger.
+
+## The Pieten: roles (to do)
+
+Every Piet gets a role, each with its own behaviour and props. The base rule for all: **a Piet who meets a
+child throws it candy**.
+
+| role | what he does |
+|---|---|
+| Hulppiet | helps Sint: carries the staff, holds the horse, fetches the chair |
+| Sukkelpiet | the clumsy one: falls in the water, drops the crate, trips over the shoe |
+| Monteurpiet | the steamboat's mechanic, spanner (done: the breakdown) |
+| Klimpiet | roofs and chimneys: down the (impossibly small) chimney, a present in the shoe |
+| Pakjespiet | presents: hands them out, a sack on his back |
+| Pepernotenpiet | throws handfuls of pepernoten |
+| Paardenpiet | looks after Ozosnel, the carrots from the shoes |
+| Boekpiet | carries the Big Book, opens it for Sint |
+| Wegwijspiet | map and route, gets lost |
+| Muziekpiet | a drum or trumpet in the parade |
+| Bakpiet | pepernoten and speculaas, a baking tray |
+| Rijmpiet | writes poems, says a rhyme |
+| Slaappiet | dozes off anywhere |
+
+## To do (ideas from Rene, 2026-11-11)
+
+- Arrival: Pieten unload crates of oranges from the boat (one drops his: oranges rolling everywhere). Art: crate.
+- Arrival: the rescue boat bringing the Monteurpiet (art in job cdb4fdbf234a) instead of swimming, now and then.
+- Town hall and shop stages: their art (job 77f5461b268a); the stages run without it (no building) till then.
+- From the arrival to 12-05, all screens: Sint rides on Ozosnel across the screens; gets off and on again;
+  sits down in his chair (throne art) and reads from the Big Book (the Mage's Spellbook_open; a sit clip to
+  bake: Sit_Chair_Idle); children come, sing to him, one sits on his lap, they get presents and unpack them
+  (gift -> paper scraps -> a toy). Art in job 3a08a52d7955 (throne, books, gifts, toys, paper scraps).
+- Shoe night (now and then, arrival .. 12-05): a child puts its shoe out with a carrot; Ozosnel comes by and
+  eats the carrot; Sint or a Piet climbs into the (impossibly small) chimney and comes out at the bottom;
+  a present in the shoe; the child comes back, finds it, cheers.
+- Piet meets child: candy (everywhere, the base rule).
+
 ## Roadmap
 
 1. Steamboat for the arrival (intocht): slides in along the bottom with smoke from the funnel, Sint on deck. Only on arrival day once the scheduler hands the sub-event to the engine.

@@ -2,12 +2,23 @@ character,idea,status,how,key
 Sint,Walks in with his crozier; turns to us; waves or nods; walks on,done,performer sint3d (tools/bake/recipes/sint.json),s
 Sint,Rides in on Ozosnel (white horse); waves from the saddle; the horse grazes or shakes its head,done,performer sint_horse3d (horse.py + ride.py),s
 Piet,Roetveegpieten (soot smudges only) in four colour sets walk by; wave / hop / throw / pick up,done,performer piet*3d (piet.json + piet_variants.py),s
-Props,Shoe with a carrot for the horse; a chocolate letter,done,visitor "shoes" (level 1+),1
+Props,Shoe with a carrot for the horse; a chocolate letter,done,"visitor ""shoes"" (level 1+)",1
 Props,Presents in a bottom corner; make way for big acts,done,decor group presents (level 3+; both corners at 8),3
 Props,Pepernoten tumbling down and lying a while,done,particles pepernoot (level 4+; a shower at 8),4
-Steamboat,Slides in along the bottom with funnel smoke; Sint waves from the deck; sails off,to do,performer from AI art + procedural smoke; for the intocht sub-event (needs scheduler),
+Steamboat,Slides in along the bottom with funnel smoke; Sint waves from the deck; sails off,done,sinterklaas.lua harbour stage (boat.py: full / sint2 / sint1 / empty); sub-event sinterklaas-intocht,Ctrl+F11
 Piet,Throws a handful of pepernoten: they fly from his hand,to do,throw clip + particle burst at the hand (engine hook),
 Piet,Climbs onto a roof edge / chimney and drops a present down,to do,chimney art (AI) + climb clip,
 Props,Chocomelk and speculaas as visitors,to do,AI art in job 22fe3a1a80db,
 Pakjesavond,Sack of presents; a Piet carries it and leaves presents,to do,sub-event sinterklaas-pakjesavond (needs scheduler),
 Polish,Crozier curl; staff covering Sint's face in ride_wave; softer saddle cloth; shorter graze clip,to do,rebake,
+Telescope,The day before: a child with a spyglass spots the steamboat on the horizon,done,sinterklaas.lua telescope; spyglass.py lens view; sub-event sinterklaas-telescope (own_only),Ctrl+F12
+Steamboat,"Breakdown: engine dies, Monteurpiet swims out, bangs it going (klong, big puff)",done,"harbour stage, el.breakdown; piet_monteur (piet_variants.py)",Ctrl+F11
+Steamboat,"Overshoots its spot, goes astern",done,"harbour stage, el.overshoot",Ctrl+F11
+Steamboat,"A Piet jumps off the stern into the water, up again dripping",done,"harbour stage, el.splash",Ctrl+F11
+Arrival,"Tour: harbour -> town hall (balcony) -> shop, one stage per screen",in progress,sinterklaas.lua visit(); building art pending (job 77f5461b268a),Alt+F11 / Alt+F12
+Arrival,Pieten unload crates of oranges; one drops his,to do,crate art,
+Arrival,Rescue boat brings the Monteurpiet,to do,rescueboat art (job cdb4fdbf234a),
+Sint,Rides on Ozosnel across all screens; gets off and on,to do,,
+Sint,"Sits in his chair, reads the Big Book; children sing, sit on his lap, get and unpack presents",to do,throne/book/gift/toy art (job 3a08a52d7955); sit clip bake,
+Shoe night,Child puts shoe + carrot; Ozosnel eats the carrot; Piet/Sint down the impossible chimney; present in the shoe,to do,chimney art (have); shoe props (have),
+Piet,"Roles (Hulppiet, Sukkelpiet, Klimpiet, ... see IDEAS.md); a Piet meeting a child throws candy",to do,,
