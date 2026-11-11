@@ -75,7 +75,10 @@ def resolve_date(spec: Any, year: int) -> dt.date:
       any dict form may add "offset": N         shift by N days (e.g. 4th thu +1)
       any dict form may add "move": {"sun": -1} off a weekday: on a Sunday one day earlier (King's Day)
       any form may be wrapped: {"years": {"2026": "11-14"}, "default": <spec>}
+      {"spec": <any spec>, "offset": N}         any spec shifted by N days (a sub-event's {"of": .., "offset": N})
     """
+    if isinstance(spec, dict) and "spec" in spec:
+        return resolve_date(spec["spec"], year) + dt.timedelta(days=int(spec.get("offset", 0)))
     if isinstance(spec, dict) and "years" in spec:
         per_year = spec["years"].get(str(year))
         return resolve_date(per_year if per_year is not None else spec["default"], year)
@@ -187,6 +190,8 @@ def configured_level(cfg: dict[str, Any], calendar_level: int) -> int:
 # date in it may be {"of": "start"|"date"|"end"}: the main event's spec for that. On the days a
 # sub-event is on (it wins from its family's main event on the same footing), the engine gets
 # its name in the manifest ("event"), so a theme can do something special that day.
+# A theme element with "events": [...] (ids or families) shows only on those; with "not_events" not on
+# those. An event with "own_only": true shows only the elements that name it in "events".
 INHERIT = ("theme", "type", "priority")
 
 
@@ -221,7 +226,8 @@ def load_events() -> list[dict[str, Any]]:
         for k in ("start", "date", "end"):
             spec = ev.get(k)
             if isinstance(spec, dict) and "of" in spec:
-                ev[k] = parent[spec["of"]]
+                base = parent[spec["of"]]
+                ev[k] = {"spec": base, "offset": int(spec["offset"])} if spec.get("offset") else base
     return events
 
 
@@ -616,6 +622,27 @@ def build_sprite(theme_dir: Path, name: str, sdef: dict[str, Any], screen_h: int
     return meta
 
 
+def elements_for_event(elements: list, event: str) -> list:
+    """The theme's elements that show on this event (day): see "events" / "not_events" / "own_only"."""
+    ev = find_event(event) if event else None
+    names = event_names(ev) if ev else {str(event).lower()}
+    own_only = bool(ev and ev.get("own_only"))
+    out = []
+    for el in elements:
+        if not isinstance(el, dict):
+            continue
+        only = {str(n).lower() for n in (el.get("events") or [])}
+        never = {str(n).lower() for n in (el.get("not_events") or [])}
+        if only and not (only & names):
+            continue
+        if own_only and str(ev["id"]).lower() not in only:
+            continue
+        if never & names:
+            continue
+        out.append(el)
+    return out
+
+
 def build_manifest(theme: str, level: int, screen_w: int, screen_h: int, text: bool = False,
                    event: str = "") -> Path:
     """Prepare all sprites of a theme and write the manifest the Lua engine loads."""
@@ -647,7 +674,7 @@ def build_manifest(theme: str, level: int, screen_w: int, screen_h: int, text: b
         "level": int(level),
         "screen": [screen_w, screen_h],
         "sprites": sprites,
-        "elements": tdef.get("elements") or [],
+        "elements": elements_for_event(tdef.get("elements") or [], event or theme),
         "text": bool(text),
         "jokes": tdef.get("jokes") or [],
         "planner": tdef.get("planner"),

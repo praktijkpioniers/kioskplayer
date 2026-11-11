@@ -57,6 +57,16 @@
       "priority": 1
     },
     {
+      "id": "sinterklaas-telescope",
+      "date": {
+        "of": "start",
+        "offset": -1
+      },
+      "prime_level": 5,
+      "own_only": true,
+      "_note": "the day before the arrival: someone with a spyglass spots the steamboat on its way; only elements with events: [sinterklaas-telescope]"
+    },
+    {
       "id": "sinterklaas-intocht",
       "date": {
         "of": "start"

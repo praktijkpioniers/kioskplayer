@@ -50,6 +50,7 @@ def asserts() -> None:
     check("2026-11-11", "stmaarten", 8)                 # beats carnaval-opening
     check("2026-11-11", "carnaval-opening", 5, themes_disabled_types=["stmaarten"])
     check("2026-11-12", None)
+    check("2026-11-13", "sinterklaas-telescope", 5)    # the day before: the spyglass
     check("2026-11-14", "sinterklaas-intocht", 6)
     check("2026-11-15", "sinterklaas")
     check("2026-12-05", "sinterklaas-pakjesavond", 8)
@@ -65,6 +66,7 @@ def asserts() -> None:
     check("2027-03-29", "easter", 8)
     check("2027-04-27", "kingsday", 8)
     check("2027-11-13", "sinterklaas-intocht")          # default rule, no per-year date
+    check("2027-11-12", "sinterklaas-telescope")
 
     # names: families, single ids, types
     check("2026-11-14", "sinterklaas", themes_disabled_types=["sinterklaas-intocht"])
