@@ -46,7 +46,9 @@ CONTROL_MAGIC = b"CONFIG_CHANGED\n"
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+import mlang
 import roombus
+import tagreader
 from themes import ENGINE_LUA, ThemeController, ThemeRoom
 
 # GPIO optional (PC dev mode)
@@ -158,6 +160,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "subtitle_button_bounce_s": 0.05,
     "subtitle_restart_window_s": 3.0,   # "reasonable time limit"
     "subtitle_lang_prefer": ["nl", "en", "de", "fr", "es"],
+
+    # a language whose audio the video has (a tagged track, or a "<video>.<lang>.mp4/.m4a" file next
+    # to it) plays in that language without subtitles; True: with its subtitles too
+    "subtitles_with_audio_lang": False,
+
+    # RFID tag readers (USB, typing like a keyboard): any reader plugged in is found and taken
+    # (see tagreader.py; the user needs the 'input' group). rfid_tags couples a tag to a language:
+    # {"0004123456": "de", ...}; a scan chooses it like the language button (for the room too).
+    # Tags seen and readers learned are kept in rfid_state_dir (the web page shows them).
+    "rfid_enabled": True,
+    "rfid_tags": {},
+    "rfid_state_dir": "~/.local/state/kioskplayer",
 
     "subtitle_remember_s": 120.0,  # remember selection for 2 minutes
     "subtitle_default_on": False,
@@ -800,15 +814,27 @@ class App:
         self.subtitle_lang_prefer = [str(x).lower() for x in cfg.get("subtitle_lang_prefer", ["nl","en","de","fr","es"])]
 
         self._subtitle_changed_t: Optional[float] = None
+        self.subtitles_with_audio_lang = bool(cfg.get("subtitles_with_audio_lang", False))
+        self.lang_variants: dict[Path, dict[str, Path]] = {}   # video -> {lang: file}, see mlang
 
         self.subtitle_remember_s = float(cfg.get("subtitle_remember_s", 600.0))
-        self._subtitle_pref_index: int = 0
+        # the chosen language ("off" or a code) and when it was chosen (None = nobody chose)
+        self._lang_choice: str = "off"
         self._subtitle_pref_set_t: Optional[float] = None
 
         self.subtitle_default_on = bool(cfg.get("subtitle_default_on", False))
         self.subtitle_scope = str(cfg.get("subtitle_scope", "room")).lower()
         self.room_lang_remember_s = float(cfg.get("room_lang_remember_s", 1200.0))
         self._room_q: "queue.Queue[tuple[str, Any, dict]]" = queue.Queue()
+
+        self.rfid_tags = self._load_rfid_tags(cfg)
+        self.rfid_state_dir = Path(str(cfg.get("rfid_state_dir") or DEFAULT_CONFIG["rfid_state_dir"])).expanduser()
+        self._tag_q: "queue.Queue[tuple[str, dict]]" = queue.Queue()
+        self.tag_readers: Optional[tagreader.TagReaders] = None
+        if cfg.get("rfid_enabled", True):
+            self.tag_readers = tagreader.TagReaders(
+                on_tag=lambda tag, info: self._tag_q.put((tag, info)), log=log,
+                state_file=self.rfid_state_dir / "rfid_readers.json").start()
 
 
 
@@ -981,7 +1007,8 @@ class App:
         base = [str(x).lower() for x in (self.subtitle_lang_prefer or [])]
         base = [x.replace("_", "-") for x in base if x]
 
-        discovered = self._discover_subtitle_languages()
+        discovered = sorted(set(self._discover_subtitle_languages())
+                            | {lang for v in self.lang_variants.values() for lang in v})
 
         merged: list[str] = []
         seen: set[str] = set()
@@ -1056,7 +1083,6 @@ class App:
     def _apply_default_subtitle_mode(self) -> None:
         if self.subtitle_default_on:
             # pick first preferred language (whatever your existing code uses)
-            self._subtitle_pref_index = 0
             self._pending_preferred_lang = self.subtitle_lang_prefer[0] if self.subtitle_lang_prefer else None
         else:
             # set to OFF state
@@ -1123,18 +1149,48 @@ class App:
 
     def _cycle_preferred_language(self, t: float) -> str:
         # Cycle: OFF -> preferred languages -> OFF ...
-        prefer = [str(x).lower() for x in self.subtitle_lang_prefer]
-        options = ["off"] + prefer
-
+        options = self._lang_options()
         # Initial state = OFF, so first press selects first language
-        if self._subtitle_pref_set_t is None:
-            self._subtitle_pref_index = 0
-
-        self._subtitle_pref_index = (self._subtitle_pref_index + 1) % len(options)
+        cur = self._lang_choice if self._subtitle_pref_set_t is not None else "off"
+        keys = [mlang.lang_key(x) if x != "off" else "off" for x in options]
+        ck = mlang.lang_key(cur) if cur != "off" else "off"
+        i = keys.index(ck) if ck in keys else 0
+        v = options[(i + 1) % len(options)]
+        self._lang_choice = v
         self._subtitle_pref_set_t = t
-
-        v = options[self._subtitle_pref_index]
         return "OFF" if v == "off" else v.upper()
+
+    def _lang_options(self) -> list[str]:
+        """What the language button cycles through: off, then the preferred and found languages."""
+        return ["off"] + [str(x).lower() for x in self.subtitle_lang_prefer]
+
+    def _offer_lang(self, lang: str) -> None:
+        """A language this screen can show (found in a file or a track): add it to the button cycle."""
+        lang = mlang.norm_lang(lang)
+        if lang and not any(mlang.same_lang(lang, x) for x in self.subtitle_lang_prefer):
+            self.subtitle_lang_prefer.append(lang)
+            log(f"language {lang} found; offered now ({self.subtitle_lang_prefer})")
+
+    def _choose_language(self, lang: str, src: str, at: Optional[float] = None, share: bool = True) -> None:
+        """Choose the language (any code, or "off") from a button, a tag or the room, and apply it now."""
+        lang = "off" if str(lang or "off").lower() == "off" else mlang.norm_lang(lang)
+        if not lang:
+            return
+        self._lang_choice = lang
+        self._subtitle_pref_set_t = time.time() if at is None else at
+        log(f"LANG {lang} ({src})")
+        if share and self._room_lang_shared():
+            try:
+                self.room.set("lang", lang, src=src)
+            except Exception as e:
+                log(f"ROOM lang not shared: {e}")
+        try:
+            self.renderer.ipc.show_text(f"Language: {mlang.label(lang)}", 1500)
+        except Exception:
+            pass
+        if self.state == "PLAYING" and (not self._is_slideshow_mode()):
+            if self._apply_preferred_subtitle_now():
+                self._subtitle_changed_t = time.time()
 
 
     def _room_lang_shared(self) -> bool:
@@ -1174,40 +1230,56 @@ class App:
         age = time.time() - float(e.get("ts") or 0)
         if age > self.room_lang_remember_s:
             return                                   # an old choice (heard after a reboot)
-        options = ["off"] + [str(x).lower() for x in self.subtitle_lang_prefer]
-        lang = str(value or "off").lower()
-        if lang not in options:
-            log(f"ROOM lang {lang!r} is not offered on this screen; kept {options[self._subtitle_pref_index % len(options)]}")
-            return
-        self._subtitle_pref_index = options.index(lang)
-        self._subtitle_pref_set_t = time.time() - max(0.0, age)
+        # any language is taken: a screen that doesn't have it keeps playing as it was (the video
+        # itself may have it in a track we only see once it is loaded)
+        self._choose_language(str(value or "off"), src=str(e.get("src") or "room"),
+                              at=time.time() - max(0.0, age), share=False)
+
+    @staticmethod
+    def tag_key(tag: object) -> str:
+        """Tags compare without case and leading zeros ('0004123456' = '4123456')."""
+        return str(tag).strip().lower().lstrip("0") or "0"
+
+    def _load_rfid_tags(self, cfg: dict[str, Any]) -> dict[str, str]:
+        tags = cfg.get("rfid_tags") or {}
+        return {self.tag_key(t): str(lang).lower() for t, lang in tags.items()} if isinstance(tags, dict) else {}
+
+    def _handle_tag(self, tag: str, info: dict) -> None:
+        """A tag was read: choose its language, tell the room, and note it for the web page."""
+        lang = self.rfid_tags.get(self.tag_key(tag))
+        log(f"TAG {tag} from '{info.get('name')}' -> {lang or 'not coupled'}")
+        self._note_tag(tag, info, lang)
+        if self.room_bus:
+            try:
+                self.room_bus.publish("rfid/scan", {"tag": tag, "lang": lang or "",
+                                                    "reader": info.get("name", ""), "id": info.get("id", "")})
+            except Exception as e:
+                log(f"ROOM rfid/scan not sent: {e!r}")
+        if lang:
+            self._choose_language(lang, src="rfid")
+
+    def _note_tag(self, tag: str, info: dict, lang: Optional[str]) -> None:
+        f = self.rfid_state_dir / "rfid_seen.json"
         try:
-            self.renderer.ipc.show_text(f"Language: {'OFF' if lang == 'off' else lang.upper()}", 1200)
+            seen = json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
         except Exception:
-            pass
-        if self.state == "PLAYING" and (not self._is_slideshow_mode()):
-            if self._apply_preferred_subtitle_now():
-                self._subtitle_changed_t = time.time()
+            seen = []
+        seen = [x for x in seen if isinstance(x, dict) and self.tag_key(x.get("tag", "")) != self.tag_key(tag)]
+        seen.insert(0, {"tag": tag, "ts": time.time(), "reader": info.get("name", ""),
+                        "id": info.get("id", ""), "lang": lang or ""})
+        try:
+            self.rfid_state_dir.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(seen[:30], indent=1), encoding="utf-8")
+            tmp.replace(f)
+        except Exception as e:
+            log(f"TAG not noted: {e!r}")
 
     def _handle_subtitle_press(self, t: float) -> None:
         # Always cycle preferred language selection, even in IDLE.
         # In PLAYING (video), we also try to apply immediately.
         label = self._cycle_preferred_language(t)
-        if self._room_lang_shared():
-            try:
-                self.room.set("lang", label.lower(), src="button")
-            except Exception as e:
-                log(f"ROOM lang not shared: {e}")
-
-        # Always show feedback
-        try:
-            self.renderer.ipc.show_text(f"Language: {label}", 1200)
-        except Exception:
-            pass
-
-        if self.state == "PLAYING" and (not self._is_slideshow_mode()):
-            if self._apply_preferred_subtitle_now():
-                self._subtitle_changed_t = t
+        self._choose_language(label.lower(), src="button", at=t)
 
 
     def _select_next_subtitle_track(self) -> bool:
@@ -1313,55 +1385,84 @@ class App:
         if (now - self._subtitle_pref_set_t) > self._subtitle_remember_now():
             return None
 
-        prefer = [str(x).lower() for x in self.subtitle_lang_prefer]
-        options = ["off"] + prefer
-        if not options:
-            return None
-
-        idx = self._subtitle_pref_index % len(options)
-        return options[idx]  # "off" or lang code
+        return self._lang_choice  # "off" or lang code
 
 
 
     def _apply_preferred_subtitle_now(self) -> bool:
+        """Show the chosen language on the playing video: its audio when the video has it (a tagged
+        track in the file, or a language file next to it), else the original audio with subtitles
+        in it. "off": original audio, no subtitles. Returns whether something was switched."""
         pref = self._preferred_language_active(time.time())
-        if pref is None:
-            return False
+        ipc = self.renderer.ipc
 
-        tracks = self.renderer.ipc.get_property("track-list", timeout_s=1.0)
-        if not isinstance(tracks, list):
-            return False
+        def tracks() -> list[dict]:
+            tl = ipc.get_property("track-list", timeout_s=1.0)
+            return [t for t in tl if isinstance(t, dict)] if isinstance(tl, list) else []
 
-        subs = [tr for tr in tracks if isinstance(tr, dict) and tr.get("type") == "sub"]
-        if not subs:
+        tl = tracks()
+        for tr in tl:                                    # languages in the file: offer them
+            if tr.get("type") in ("audio", "sub") and tr.get("lang"):
+                self._offer_lang(str(tr["lang"]))
+        if pref is None or not tl:
             return False
+        audio = [t for t in tl if t.get("type") == "audio" and isinstance(t.get("id"), int)]
+        subs = [t for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)]
+        own = [t for t in audio if not t.get("external")]
+        original = own[0]["id"] if own else (audio[0]["id"] if audio else None)
 
-        if pref == "off":
+        def set_sub(sid: Any) -> None:
             try:
-                self.renderer.ipc.set_property("sid", "no")
-                self.renderer.ipc.set_property("sub-visibility", False)
+                ipc.set_property("sid", sid)
+                ipc.set_property("sub-visibility", sid != "no")
             except Exception:
                 pass
+
+        def set_audio(aid: Any) -> None:
+            if aid is None:
+                return
+            try:
+                ipc.set_property("aid", aid)
+            except Exception as e:
+                log(f"LANG aid {aid} failed: {e!r}")
+
+        if pref == "off":
+            set_audio(original)
+            set_sub("no")
             return True
 
-        # Find first subtitle track matching desired language code
-        pref = pref.lower()
-        for tr in subs:
-            lang = str(tr.get("lang") or "").lower()
-            if lang == pref:
-                sid = tr.get("id")
-                if isinstance(sid, int):
-                    self.renderer.ipc.set_property("sid", sid)
-                    try:
-                        self.renderer.ipc.set_property("sub-visibility", True)
-                    except Exception:
-                        pass
-                    return True
-
+        # 1) audio in the chosen language: a track of the file first, then a language file
+        dub = next((t["id"] for t in own if mlang.same_lang(t.get("lang"), pref)), None)
+        if dub is None:
+            dub = next((t["id"] for t in audio if t.get("external") and mlang.same_lang(t.get("lang"), pref)), None)
+        if dub is None:
+            path = self._current_video_path()
+            variants = self.lang_variants.get(path, {}) if path else {}
+            f = next((f for lang, f in variants.items() if mlang.same_lang(lang, pref)), None)
+            if f is not None and f == path:
+                dub = original                           # the video is that language's own file
+            elif f is not None:
+                try:
+                    r = ipc.command_reply("audio-add", str(f), "select", mlang.label(pref), mlang.norm_lang(pref))
+                    if r.get("error") not in (None, "success"):
+                        raise RuntimeError(r.get("error"))
+                    dub = next((t["id"] for t in tracks() if t.get("type") == "audio"
+                                and t.get("external-filename") == str(f)), None)
+                    log(f"LANG {pref}: audio from {f.name} (track {dub})")
+                except Exception as e:
+                    log(f"LANG {pref}: audio-add {f} failed: {e!r}")
+        sub = next((t["id"] for t in subs if mlang.same_lang(t.get("lang"), pref)), None)
+        if dub is not None:
+            set_audio(dub)
+            set_sub(sub if (sub is not None and self.subtitles_with_audio_lang) else "no")
+            return True
+        if sub is not None:
+            set_audio(original)
+            set_sub(sub)
+            return True
         # If preferred language not found: do nothing (keep current)
+        log(f"LANG {pref}: not in this video; kept as it was")
         return False
-
-
 
 
     THEME_MODE_FOR_STATE = {"IDLE": "idle", "PLAYING": "video"}  # others (SLEEP/MENU/PASSKEY): hidden
@@ -1397,12 +1498,13 @@ class App:
         return dur_s >= self.long_press_s
 
     def _scan_videos(self) -> list[Path]:
-        exts = MpvRenderer.VIDEO_EXTS
         try:
             if not self.video_dir.exists() or not self.video_dir.is_dir():
                 log(f"scan_videos: missing dir {self.video_dir}")
                 return []
-            return sorted(p for p in self.video_dir.iterdir() if p.is_file() and p.suffix.lower() in exts)
+            files = [p for p in self.video_dir.iterdir() if p.is_file()]
+            videos, self.lang_variants = mlang.group_videos(files, self.subtitle_lang_prefer)
+            return videos
         except Exception as e:
             log(f"scan_videos error: {e!r}")
             return []
@@ -1581,10 +1683,9 @@ class App:
 
         #self._pending_preferred_lang = self._preferred_language_active(time.time())
         #keep undefined untill used
-        self._pending_preferred_lang: Optional[str] = None
-        if self._room_lang_shared():
-            # the room's language (chosen here or on another screen) goes for this video too
-            self._pending_preferred_lang = self._preferred_language_active(time.time())
+        # the language chosen (here, on another screen of the room, or with a tag) goes for this
+        # video too, while it is remembered; "" = nothing chosen, still look at the file's languages
+        self._pending_preferred_lang = self._preferred_language_active(time.time()) or ""
 
 
 
@@ -2135,6 +2236,8 @@ class App:
         self.subtitle_default_on = bool(new_cfg.get("subtitle_default_on", getattr(self, "subtitle_default_on", False)))
         self.subtitle_scope = str(new_cfg.get("subtitle_scope", self.subtitle_scope)).lower()
         self.room_lang_remember_s = float(new_cfg.get("room_lang_remember_s", self.room_lang_remember_s))
+        self.subtitles_with_audio_lang = bool(new_cfg.get("subtitles_with_audio_lang", self.subtitles_with_audio_lang))
+        self.rfid_tags = self._load_rfid_tags(new_cfg)
 
 
         # Paths (optional but usually desired)
@@ -2239,6 +2342,12 @@ class App:
                 while True:
                     try:
                         self._handle_room_change(*self._room_q.get_nowait())
+                    except queue.Empty:
+                        break
+
+                while True:
+                    try:
+                        self._handle_tag(*self._tag_q.get_nowait())
                     except queue.Empty:
                         break
 

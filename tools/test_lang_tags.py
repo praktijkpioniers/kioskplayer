@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Self-test for mlang.py (language files of a video) and tagreader.py (keyboard-wedge RFID readers).
+
+    python3 tools/test_lang_tags.py
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import mlang        # noqa: E402
+import tagreader    # noqa: E402
+
+fails = 0
+
+
+def check(what: str, got, want) -> None:
+    global fails
+    ok = got == want
+    fails += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} {what}" + ("" if ok else f": got {got!r}, want {want!r}"))
+
+
+# ── language codes ────────────────────────────────────────────────────────────
+check("nld -> nl", mlang.norm_lang("nld"), "nl")
+check("ger -> de", mlang.norm_lang("ger"), "de")
+check("pt_BR", mlang.norm_lang("pt_BR"), "pt-br")
+check("und = none", mlang.norm_lang("und"), "")
+check("nl-BE same as nld", mlang.same_lang("nl-BE", "nld"), True)
+check("en not de", mlang.same_lang("en", "de"), False)
+check("und never matches", mlang.same_lang("und", "und"), False)
+check("suffix", mlang.lang_suffix("Waaier.en"), ("Waaier", "en"))
+check("suffix isv_cyrl", mlang.lang_suffix("Anne_en_Frits_Breukelen _1080p.isv_cyrl"),
+      ("Anne_en_Frits_Breukelen _1080p", "isv-cyrl"))
+check("no suffix in 'v2'", mlang.lang_suffix("film.v2"), ("film.v2", None))
+check("no suffix in 'final'", mlang.lang_suffix("film.final"), ("film.final", None))
+
+# ── grouping ──────────────────────────────────────────────────────────────────
+d = Path("/v")
+files = [d / n for n in ["Waaier.mp4", "Waaier.en.mp4", "Waaier.de.m4a", "Waaier.en.srt",
+                         "Fort.nl.mp4", "Fort.en.mp4", "Solo.mp4", "Solo.fr.srt", "Music.m4a",
+                         "Anne_en_Frits_Breukelen _1080p.mp4", "Anne_en_Frits_Breukelen _1080p.ko.srt"]]
+videos, variants = mlang.group_videos(files, ["nl", "en"])
+check("videos", [p.name for p in videos],
+      ["Anne_en_Frits_Breukelen _1080p.mp4", "Fort.nl.mp4", "Solo.mp4", "Waaier.mp4"])
+check("Waaier variants", {k: v.name for k, v in variants[d / "Waaier.mp4"].items()},
+      {"en": "Waaier.en.mp4", "de": "Waaier.de.m4a"})
+check("Fort: nl stands in", {k: v.name for k, v in variants[d / "Fort.nl.mp4"].items()},
+      {"nl": "Fort.nl.mp4", "en": "Fort.en.mp4"})
+check("Solo none", variants[d / "Solo.mp4"], {})
+_, v2 = mlang.group_videos(files, ["en"])
+check("prefer en: Fort.en stands in", d / "Fort.en.mp4" in v2, True)
+
+# ── tag readers: typing speed ─────────────────────────────────────────────────
+got: list[str] = []
+tr = tagreader.TagReaders(on_tag=lambda t, i: got.append(t), log=lambda m: None,
+                          state_file=Path(tempfile.mkdtemp()) / "readers.json")
+KEY = {c: k for k, c in tagreader._CHARS.items() if k < 60}   # main row digits/letters
+
+
+def typed(dev, text: str, gap: float, t0: float = 100.0, enter: bool = True) -> None:
+    t = t0
+    for ch in text:
+        tr.feed(dev, t, KEY[ch], 1)
+        tr.feed(dev, t + 0.002, KEY[ch], 0)
+        t += gap
+    if enter:
+        tr.feed(dev, t, tagreader.KEY_ENTER, 1)
+        tr.feed(dev, t + 0.002, tagreader.KEY_ENTER, 0)
+
+
+tr._grab = lambda dev: setattr(dev, "grabbed", True)          # no real device here
+kb = tagreader.Device("/dev/input/event9", {"name": "Dell USB Keyboard", "id": "413c:2113", "phys": "", "event": "event9"})
+typed(kb, "0004123456", 0.12)
+check("a person typing: no tag", (got, kb.grabbed), ([], False))
+typed(kb, "0004123456", 0.012, t0=200.0)
+check("machine speed: tag + learned", (got, kb.grabbed), (["0004123456"], True))
+check("remembered", tr._load_learned(), {"413c:2113 Dell USB Keyboard"})
+typed(kb, "0004123456", 0.012, t0=200.5)
+check("same card again at once: once", got, ["0004123456"])
+typed(kb, "0004123456", 0.012, t0=210.0)
+tr._last = ("", 0.0)
+typed(kb, "0004999999", 0.08, t0=220.0)      # grabbed reader: speed no longer matters
+check("grabbed reader reads slow too", got[-1], "0004999999")
+typed(kb, "12", 0.01, t0=230.0)
+check("too short: no tag", got[-1], "0004999999")
+
+named = tagreader.Device("/dev/input/event3", {"name": "Sycreader RFID Technology Co., Ltd SYC ID&IC USB Reader",
+                                                "id": "ffff:0035", "phys": "", "event": "event3"})
+check("named reader known", tr.is_reader(named.info), True)
+check("plain keyboard not known", tr.is_reader({"name": "Logitech K120", "id": "046d:c31c"}), False)
+
+# ── sysfs capability bitmap ───────────────────────────────────────────────────
+sysd = Path(tempfile.mkdtemp())
+for ev, name, keys in [("event0", "Fake Keyboard", "120013 7fffffffffff fffffffffffffffe"),
+                       ("event1", "Logitech USB Optical Mouse", "1f0000 0 0 0 0")]:
+    dd = sysd / ev / "device"
+    (dd / "capabilities").mkdir(parents=True)
+    (dd / "id").mkdir()
+    (dd / "capabilities" / "key").write_text(keys + "\n")
+    (dd / "name").write_text(name + "\n")
+    (dd / "id" / "vendor").write_text("1234\n")
+    (dd / "id" / "product").write_text("ABCD\n")
+tr2 = tagreader.TagReaders(on_tag=lambda t, i: None, log=lambda m: None, sys_dir=str(sysd))
+check("keyboard caps", (tr2._info("event0") or {}).get("id"), "1234:abcd")
+check("mouse is no keyboard", tr2._info("event1"), None)
+
+print("ALL OK" if not fails else f"{fails} FAILED")
+sys.exit(1 if fails else 0)

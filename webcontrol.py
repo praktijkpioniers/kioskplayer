@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import mlang
 import themes
 
 # ─────────────────────────────────────────────
@@ -111,8 +112,10 @@ def scan_videos(cfg: dict) -> list[Path]:
     if not d.exists() or not d.is_dir():
         return []
     try:
-        vids = [p for p in d.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS]
-        return sorted(vids)
+        # language files of a video ("<video>.<lang>.mp4") are no videos of their own (see mlang.py)
+        vids, _variants = mlang.group_videos([p for p in d.iterdir() if p.is_file()],
+                                             cfg.get("subtitle_lang_prefer") or [])
+        return vids
     except Exception:
         return []
 
@@ -359,6 +362,7 @@ a.buttonlink {{
 </form>
 
 <a class="buttonlink" href="/files">File management</a>
+<a class="buttonlink" href="/tags">RFID tags</a>
 
 <form method="POST" action="/">
 
@@ -567,6 +571,60 @@ a.buttonlink {{
 </html>
 """
 
+def _rfid_state(cfg: dict, name: str):
+    d = Path(str(cfg.get("rfid_state_dir") or "~/.local/state/kioskplayer")).expanduser()
+    try:
+        return json.loads((d / name).read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _tag_key(tag: object) -> str:
+    return str(tag).strip().lower().lstrip("0") or "0"
+
+
+def render_tags_page(cfg: dict, msg: str = "") -> str:
+    """RFID tags: the tags read lately and the language each one chooses."""
+    esc = lambda v: html.escape(str(v), quote=True)
+    coupled = {str(t): str(l) for t, l in (cfg.get("rfid_tags") or {}).items()}
+    seen = [x for x in (_rfid_state(cfg, "rfid_seen.json") or []) if isinstance(x, dict)]
+    readers = (_rfid_state(cfg, "rfid_readers.json") or {}).get("readers", [])
+    by_key = {_tag_key(t): t for t in coupled}
+    rows, done = [], set()
+    import time as _t
+    for x in seen:
+        tag = str(x.get("tag", ""))
+        k = _tag_key(tag)
+        if not tag or k in done:
+            continue
+        done.add(k)
+        when = _t.strftime("%d-%m %H:%M:%S", _t.localtime(float(x.get("ts") or 0)))
+        rows.append((by_key.get(k, tag), coupled.get(by_key.get(k, ""), ""), f"{when}, {x.get('reader', '')}"))
+    for tag, lang in coupled.items():
+        if _tag_key(tag) not in done:
+            rows.append((tag, lang, "not read lately"))
+    rows.append(("", "", "new: type a tag number"))
+    langs = ", ".join(cfg.get("subtitle_lang_prefer") or [])
+    trs = "\n".join(
+        f'<tr><td><input name="tag_{i}" value="{esc(t)}"></td>'
+        f'<td><input name="lang_{i}" value="{esc(l)}" size="6" placeholder="nl"></td><td>{esc(note)}</td></tr>'
+        for i, (t, l, note) in enumerate(rows))
+    rd = "".join(f"<li>{esc(r)}</li>" for r in readers) or "<li>none learned yet (readers that name themselves are found anyway)</li>"
+    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RFID tags</title><style>body{{font-family:sans-serif;max-width:900px;margin:1em auto;padding:0 1em}}
+td{{padding:.2em .5em}} input{{font:inherit}} .msg{{background:#efe;padding:.5em}}</style></head><body>
+<p><a href="/">&larr; settings</a></p><h1>RFID tags</h1>
+{f'<p class="msg">{esc(msg)}</p>' if msg else ''}
+<p>Hold a tag to the reader, reload this page: it is at the top. Give it a language code
+(ISO 639-1: nl, en, de, ...; <code>off</code> = original, no subtitles) and save. Empty = not coupled.
+Languages on this screen: {esc(langs)}.</p>
+<form method="post" action="/tags/save"><table><tr><th>tag</th><th>language</th><th>last read</th></tr>
+{trs}</table><button type="submit">Save tags</button></form>
+<h2>Readers learned</h2><ul>{rd}</ul>
+<p>A reader is found by its name, or learned the first time it types a tag. It needs the
+player's user in the <code>input</code> group.</p></body></html>"""
+
+
 def render_files_page(cfg: dict, msg: str = "") -> str:
     def esc(s) -> str:
         return html.escape(str(s), quote=True)
@@ -711,6 +769,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, render_files_page(cfg))
             return
 
+        if path == "/tags":
+            if not self._require_files_auth(cfg):
+                return
+            self._send(200, render_tags_page(cfg))
+            return
+
         self._send(404, "Not found", content_type="text/plain; charset=utf-8")
 
     def do_POST(self) -> None:
@@ -736,6 +800,27 @@ class Handler(BaseHTTPRequestHandler):
                 send_button("sub")
                 self._send(200, render_page(cfg, "Subtitle button sent"))
                 return
+
+        # ── RFID tags -> language (auth protected) ─────────────────────────────
+        if path == "/tags/save":
+            if not self._require_files_auth(cfg):
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace") if length else "")
+            tags: dict[str, str] = {}
+            for k, v in form.items():
+                if not k.startswith("tag_"):
+                    continue
+                tag = v[0].strip()
+                lang = (form.get("lang_" + k[4:]) or [""])[0].strip().lower()
+                lang = "off" if lang == "off" else mlang.norm_lang(lang)
+                if tag and lang:
+                    tags[tag] = lang
+            cfg["rfid_tags"] = tags
+            save_config(cfg)
+            notify_config_changed()
+            self._send(200, render_tags_page(cfg, f"Saved: {len(tags)} tag(s) coupled"))
+            return
 
         # ── file management endpoints (auth protected) ─────────────────────────
         if path.startswith("/files"):

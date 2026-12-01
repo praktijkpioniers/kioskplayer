@@ -44,6 +44,7 @@ Packets with another `v` or `g`, a bad signature, or the receiver's own `n` are 
 | `bus/hello` | everyone, every ~2 s | `{"host": ..., ...}` free-form info; marks the sender alive (peer list) |
 | `room/state` | players, every ~2 s and on change | `{key: {"v": value, "c": clock, "n": writer, "ts": unix time, ...meta}}` — the whole shared map; newest `(c, n)` per key wins |
 | `room/set` | anyone, e.g. a selector | `{"key": k, "value": v, ...meta}` — every player hearing it writes `k = v` with its own clock (the device needs no clock or state) |
+| `rfid/scan` | a player with a tag reader, on each read | `{"tag": "0004123456", "lang": "de" or "", "reader": name, "id": "vid:pid"}` — for other software that reacts to tags; `lang` is the language the tag is coupled to on that player ("" = not coupled). The language itself goes round as `room/state` `lang` with `src` `"rfid"` |
 
 A selector only needs to **send** `room/set`. To show the current room language (an LED, a
 display), it can also **listen** for `room/state` and read `p.lang.v`.
