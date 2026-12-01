@@ -164,6 +164,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # a language whose audio the video has (a tagged track, or a "<video>.<lang>.mp4/.m4a" file next
     # to it) plays in that language without subtitles; True: with its subtitles too
     "subtitles_with_audio_lang": False,
+    # the language a video starts in when nobody chose one (or the choice ran out): its audio track
+    # in this language when it has one; the file in it when a video only comes as language files
+    "default_lang": "nl",
+    # a chosen language fades out when nobody touches a tag or the language button: for lang_full_s
+    # the video plays in it (its audio, else its subtitles); after that a video starts in
+    # default_lang with subtitles in the chosen language, until the choice is forgotten
+    # (room_lang_remember_s, or subtitle_remember_s for a screen on its own). Only when a video
+    # starts: what plays keeps playing as it is.
+    "lang_full_s": 300.0,
 
     # RFID tag readers (USB, typing like a keyboard): any reader plugged in is found and taken
     # (see tagreader.py; the user needs the 'input' group). rfid_tags couples a tag to a language:
@@ -175,8 +184,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     #   "switch"  keep playing, now in that language (idle: only choose it)
     #   "restart" start the video from the top in that language (idle: start it)
     #   "hybrid"  a new language: keep playing; the same language again: from the top (idle: start)
-    #   "smart"   a new language: from the top within the first rfid_smart_restart_s of the video,
-    #             later keep playing; the same language again: from the top (idle: start)
+    #   "smart"   for a room where anyone may walk in (see _tag_action): a new language early or
+    #             late in the video (rfid_smart_restart_s, or the first 10%): from the top; in the
+    #             middle: keep playing for whoever watches, and the same language again: from the top;
+    #             a language the video doesn't have: no restart; idle: start
     "rfid_mode": "switch",
     "rfid_smart_restart_s": 30.0,
     "rfid_state_dir": "~/.local/state/kioskplayer",
@@ -823,6 +834,9 @@ class App:
 
         self._subtitle_changed_t: Optional[float] = None
         self.subtitles_with_audio_lang = bool(cfg.get("subtitles_with_audio_lang", False))
+        self.default_lang = mlang.norm_lang(cfg.get("default_lang", "nl"))
+        self.lang_full_s = float(cfg.get("lang_full_s", 300.0))
+        self._restarted_t = 0.0
         self.lang_variants: dict[Path, dict[str, Path]] = {}   # video -> {lang: file}, see mlang
 
         self.subtitle_remember_s = float(cfg.get("subtitle_remember_s", 600.0))
@@ -1275,34 +1289,78 @@ class App:
             mode = "switch"
         cur = self._preferred_language_active(time.time())
         norm = lambda x: "off" if x == "off" else mlang.lang_key(x)
-        again = cur is not None and norm(cur) == norm(lang)
+        # the same language again counts only while it is fully on (in the subtitles-only stage
+        # their tag brings the audio back: a new choice)
+        again = (cur is not None and norm(cur) == norm(lang)
+                 and self._lang_stage(time.time()) == "full")
         playing = self.state == "PLAYING" and not self._is_slideshow_mode()
-        if playing:
-            if mode == "restart" or (again and mode in ("hybrid", "smart")):
-                restart = True
-            elif mode == "smart" and not again:
-                try:
-                    pos = float(self.renderer.ipc.get_property("time-pos", timeout_s=0.5) or 0)
-                except Exception:
-                    pos = 0.0
-                restart = pos < float(self.cfg.get("rfid_smart_restart_s", 30.0))
-            else:
-                restart = False
-            if not again:
-                self._choose_language(lang, src="rfid")
-            if restart:
-                log(f"TAG {mode}: {lang} from the top")
-                self._restart_video()
+        if not playing:
+            self._choose_language(lang, src="rfid")
+            if mode != "switch" and self.state in ("IDLE", "SLEEP"):
+                log(f"TAG {mode}: start playing in {lang}")
+                self.last_activity = self._now()
+                if self.state == "SLEEP":
+                    self._wake_display()
+                self.enter_playing()
             return
-        self._choose_language(lang, src="rfid")
-        if mode != "switch" and self.state in ("IDLE", "SLEEP"):
-            log(f"TAG {mode}: start playing in {lang}")
-            self.last_activity = self._now()
-            if self.state == "SLEEP":
-                self._wake_display()
-            self.enter_playing()
+        if mode == "smart":
+            restart, why = self._smart_restart(lang, again)
+        else:
+            restart = mode == "restart" or (again and mode == "hybrid")
+            why = mode
+        if not again:
+            self._choose_language(lang, src="rfid")
+        else:
+            self._subtitle_pref_set_t = time.time()      # shown again: the choice lasts longer
+        log(f"TAG {mode}: {lang} {'from the top' if restart else 'keep playing'} ({why})")
+        hint = ""
+        if restart:
+            self._restart_video()
+        elif why == "not in this video":
+            hint = f"{mlang.label(lang)}: not available for this video"
+        elif mode in ("hybrid", "smart") and not again:
+            hint = f"{mlang.label(lang)}   ·   tag again: from the start"
+        if hint:
+            try:
+                self.renderer.ipc.show_text(hint, 3000)
+            except Exception:
+                pass
+
+    def _smart_restart(self, lang: str, again: bool) -> tuple[bool, str]:
+        """Smart mode, playing: from the top or not? Whoever shows a tag may be a group that just came
+        in, or someone joining people already watching."""
+        ipc = self.renderer.ipc
+        if not self._lang_available(lang):
+            return False, "not in this video"
+        if again:
+            if time.time() - self._restarted_t < 10.0:
+                return False, "just restarted"
+            return True, "shown again"
+        try:
+            pos = float(ipc.get_property("time-pos", timeout_s=0.5) or 0)
+            dur = float(ipc.get_property("duration", timeout_s=0.5) or 0)
+        except Exception:
+            pos, dur = 0.0, 0.0
+        edge = float(self.cfg.get("rfid_smart_restart_s", 30.0))
+        if pos < max(edge, 0.10 * dur):
+            return True, f"early ({pos:.0f}s)"
+        if dur and dur - pos < edge:
+            return True, f"near the end ({dur - pos:.0f}s left)"
+        return False, f"in the middle ({pos:.0f}/{dur:.0f}s)"
+
+    def _lang_available(self, lang: str) -> bool:
+        """Does the playing video have this language: audio, subtitles or a language file?"""
+        if lang == "off":
+            return True
+        tl = self.renderer.ipc.get_property("track-list", timeout_s=1.0)
+        if isinstance(tl, list) and any(isinstance(t, dict) and t.get("type") in ("audio", "sub")
+                                        and mlang.same_lang(t.get("lang"), lang) for t in tl):
+            return True
+        path = self._current_video_path()
+        return any(mlang.same_lang(l, lang) for l in self.lang_variants.get(path, {})) if path else False
 
     def _restart_video(self) -> None:
+        self._restarted_t = time.time()
         try:
             self.renderer.ipc.command("seek", 0, "absolute")
             self.renderer.ipc.show_text("Restart", 800)
@@ -1440,6 +1498,13 @@ class App:
 
         return self._lang_choice  # "off" or lang code
 
+    def _lang_stage(self, now: float) -> Optional[str]:
+        """How much of the chosen language is left: "full" (audio and subtitles), "subs" (subtitles
+        only, the audio back to default_lang), None (forgotten)."""
+        if self._preferred_language_active(now) is None:
+            return None
+        return "full" if (now - self._subtitle_pref_set_t) <= self.lang_full_s else "subs"
+
 
 
     def _apply_preferred_subtitle_now(self) -> bool:
@@ -1457,7 +1522,49 @@ class App:
         for tr in tl:                                    # languages in the file: offer them
             if tr.get("type") in ("audio", "sub") and tr.get("lang"):
                 self._offer_lang(str(tr["lang"]))
-        if pref is None or not tl:
+        if not tl:
+            return False
+        stage = self._lang_stage(time.time())
+        if pref is not None and pref != "off" and stage == "subs":
+            # the chooser may have gone: default language audio, their subtitles stay a while
+            sub = next((t["id"] for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)
+                        and mlang.same_lang(t.get("lang"), pref)), None)
+            if sub is not None:
+                aud = next((t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")
+                            and mlang.same_lang(t.get("lang"), self.default_lang)), None)
+                if aud is None:
+                    aud = next((t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")), None)
+                log(f"LANG {pref}: subtitles only now, audio {self.default_lang}")
+                try:
+                    if aud is not None:
+                        ipc.set_property("aid", aud)
+                    ipc.set_property("sid", sub)
+                    ipc.set_property("sub-visibility", True)
+                except Exception:
+                    pass
+                return True
+            pref = None                                  # no subtitles in it: plain default
+        if pref is None:
+            # nobody chose: the default language's audio (subtitles as mpv/the file has them)
+            want = next((t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")
+                         and mlang.same_lang(t.get("lang"), self.default_lang)), None)
+            cur = next((t["id"] for t in tl if t.get("type") == "audio" and t.get("selected")), None)
+            if want is not None and want != cur:
+                log(f"LANG default {self.default_lang}: audio track {want}")
+                try:
+                    ipc.set_property("aid", want)
+                except Exception:
+                    pass
+            # subtitles: the "Default subtitles" setting (mpv would pick one by itself otherwise)
+            sid: Any = "no"
+            if getattr(self, "subtitle_default_on", False):
+                sid = next((t["id"] for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)
+                            and mlang.same_lang(t.get("lang"), self.default_lang)), "no")
+            try:
+                ipc.set_property("sid", sid)
+                ipc.set_property("sub-visibility", sid != "no")
+            except Exception:
+                pass
             return False
         audio = [t for t in tl if t.get("type") == "audio" and isinstance(t.get("id"), int)]
         subs = [t for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)]
@@ -1496,7 +1603,7 @@ class App:
                 dub = original                           # the video is that language's own file
             elif f is not None:
                 try:
-                    r = ipc.command_reply("audio-add", str(f), "select", mlang.label(pref), mlang.norm_lang(pref))
+                    r = ipc.command_reply_wait("audio-add", str(f), "select", mlang.label(pref), mlang.norm_lang(pref), timeout_s=3.0)
                     if r.get("error") not in (None, "success"):
                         raise RuntimeError(r.get("error"))
                     dub = next((t["id"] for t in tracks() if t.get("type") == "audio"
@@ -1556,7 +1663,8 @@ class App:
                 log(f"scan_videos: missing dir {self.video_dir}")
                 return []
             files = [p for p in self.video_dir.iterdir() if p.is_file()]
-            videos, self.lang_variants = mlang.group_videos(files, self.subtitle_lang_prefer)
+            prefer = ([self.default_lang] if getattr(self, "default_lang", "") else []) + list(self.subtitle_lang_prefer)
+            videos, self.lang_variants = mlang.group_videos(files, prefer)
             return videos
         except Exception as e:
             log(f"scan_videos error: {e!r}")
@@ -2282,6 +2390,8 @@ class App:
         self.subtitle_scope = str(new_cfg.get("subtitle_scope", self.subtitle_scope)).lower()
         self.room_lang_remember_s = float(new_cfg.get("room_lang_remember_s", self.room_lang_remember_s))
         self.subtitles_with_audio_lang = bool(new_cfg.get("subtitles_with_audio_lang", self.subtitles_with_audio_lang))
+        self.default_lang = mlang.norm_lang(new_cfg.get("default_lang", self.default_lang))
+        self.lang_full_s = float(new_cfg.get("lang_full_s", self.lang_full_s))
         self.rfid_tags = self._load_rfid_tags(new_cfg)
 
 

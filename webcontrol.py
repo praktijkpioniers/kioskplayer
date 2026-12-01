@@ -114,7 +114,7 @@ def scan_videos(cfg: dict) -> list[Path]:
     try:
         # language files of a video ("<video>.<lang>.mp4") are no videos of their own (see mlang.py)
         vids, _variants = mlang.group_videos([p for p in d.iterdir() if p.is_file()],
-                                             cfg.get("subtitle_lang_prefer") or [])
+                                             [cfg.get("default_lang") or "nl"] + list(cfg.get("subtitle_lang_prefer") or []))
         return vids
     except Exception:
         return []
@@ -613,7 +613,7 @@ def render_tags_page(cfg: dict, msg: str = "") -> str:
     modes = [("switch", "switch: keep playing in the new language"),
              ("restart", "restart: from the top in the new language"),
              ("hybrid", "hybrid: switch; the same language again: from the top"),
-             ("smart", "smart: from the top early in the video, else switch; again: from the top")]
+             ("smart", "smart: early/late in the video from the top, in the middle switch; again: from the top")]
     mode_opts = "".join(f'<option value="{m}"{" selected" if m == mode else ""}>{esc(t)}</option>' for m, t in modes)
     rd = "".join(f"<li>{esc(r)}</li>" for r in readers) or "<li>none learned yet (readers that name themselves are found anyway)</li>"
     return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
