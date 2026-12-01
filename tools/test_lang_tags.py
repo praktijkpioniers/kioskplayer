@@ -87,6 +87,20 @@ check("grabbed reader reads slow too", got[-1], "0004999999")
 typed(kb, "12", 0.01, t0=230.0)
 check("too short: no tag", got[-1], "0004999999")
 
+# a card left on a reader that repeats it every second: one read, until it is taken away
+import time as _time
+held: list[str] = []
+tr3 = tagreader.TagReaders(on_tag=lambda t, i: held.append(t), log=lambda m: None)
+clock = [1000.0]
+_real_mono = _time.monotonic
+tagreader.time.monotonic = lambda: clock[0]
+for i in range(6):
+    tr3._emit("0004123456", kb); clock[0] += 1.0
+clock[0] += 3.0
+tr3._emit("0004123456", kb)
+tagreader.time.monotonic = _real_mono
+check("held card: once, again after taken away", held, ["0004123456", "0004123456"])
+
 named = tagreader.Device("/dev/input/event3", {"name": "Sycreader RFID Technology Co., Ltd SYC ID&IC USB Reader",
                                                 "id": "ffff:0035", "phys": "", "event": "event3"})
 check("named reader known", tr.is_reader(named.info), True)

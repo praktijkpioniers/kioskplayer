@@ -219,7 +219,8 @@ class TagReaders:
     def _emit(self, tag: str, dev: Device) -> None:
         now = time.monotonic()
         if tag == self._last[0] and now - self._last[1] < self.repeat_s:
-            return                                      # the same card still on the reader
+            self._last = (tag, now)                     # the same card still on the reader: it
+            return                                      # counts again only once it was taken away
         self._last = (tag, now)
         try:
             self.on_tag(tag, dict(dev.info))

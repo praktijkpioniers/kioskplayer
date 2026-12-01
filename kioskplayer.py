@@ -171,6 +171,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Tags seen and readers learned are kept in rfid_state_dir (the web page shows them).
     "rfid_enabled": True,
     "rfid_tags": {},
+    # what a tag does besides choosing its language:
+    #   "switch"  keep playing, now in that language (idle: only choose it)
+    #   "restart" start the video from the top in that language (idle: start it)
+    #   "hybrid"  a new language: keep playing; the same language again: from the top (idle: start)
+    #   "smart"   a new language: from the top within the first rfid_smart_restart_s of the video,
+    #             later keep playing; the same language again: from the top (idle: start)
+    "rfid_mode": "switch",
+    "rfid_smart_restart_s": 30.0,
     "rfid_state_dir": "~/.local/state/kioskplayer",
 
     "subtitle_remember_s": 120.0,  # remember selection for 2 minutes
@@ -1256,7 +1264,52 @@ class App:
             except Exception as e:
                 log(f"ROOM rfid/scan not sent: {e!r}")
         if lang:
-            self._choose_language(lang, src="rfid")
+            self._tag_action(lang)
+
+    RFID_MODES = ("switch", "restart", "hybrid", "smart")
+
+    def _tag_action(self, lang: str) -> None:
+        """Choose the tag's language, then, per rfid_mode, keep playing, restart or start the video."""
+        mode = str(self.cfg.get("rfid_mode", "switch")).lower()
+        if mode not in self.RFID_MODES:
+            mode = "switch"
+        cur = self._preferred_language_active(time.time())
+        norm = lambda x: "off" if x == "off" else mlang.lang_key(x)
+        again = cur is not None and norm(cur) == norm(lang)
+        playing = self.state == "PLAYING" and not self._is_slideshow_mode()
+        if playing:
+            if mode == "restart" or (again and mode in ("hybrid", "smart")):
+                restart = True
+            elif mode == "smart" and not again:
+                try:
+                    pos = float(self.renderer.ipc.get_property("time-pos", timeout_s=0.5) or 0)
+                except Exception:
+                    pos = 0.0
+                restart = pos < float(self.cfg.get("rfid_smart_restart_s", 30.0))
+            else:
+                restart = False
+            if not again:
+                self._choose_language(lang, src="rfid")
+            if restart:
+                log(f"TAG {mode}: {lang} from the top")
+                self._restart_video()
+            return
+        self._choose_language(lang, src="rfid")
+        if mode != "switch" and self.state in ("IDLE", "SLEEP"):
+            log(f"TAG {mode}: start playing in {lang}")
+            self.last_activity = self._now()
+            if self.state == "SLEEP":
+                self._wake_display()
+            self.enter_playing()
+
+    def _restart_video(self) -> None:
+        try:
+            self.renderer.ipc.command("seek", 0, "absolute")
+            self.renderer.ipc.show_text("Restart", 800)
+        except Exception:
+            path = self._current_video_path()            # fallback: reload file
+            if path is not None:
+                self.renderer.play_video(path, loop_inf=(self.loop_mode == "SINGLE"))
 
     def _note_tag(self, tag: str, info: dict, lang: Optional[str]) -> None:
         f = self.rfid_state_dir / "rfid_seen.json"
@@ -2070,15 +2123,7 @@ class App:
             # short press: if subtitle was changed recently, restart from beginning
             if self._subtitle_changed_t is not None:
                 if (t - self._subtitle_changed_t) <= float(self.subtitle_restart_window_s):
-                    try:
-                        self.renderer.ipc.command("seek", 0, "absolute")
-                        self.renderer.ipc.show_text("Restart", 800)
-                    except Exception:
-                        # fallback: reload file
-                        path = self._current_video_path()
-                        if path is not None:
-                            loop_inf = (self.loop_mode == "SINGLE")
-                            self.renderer.play_video(path, loop_inf=loop_inf)
+                    self._restart_video()
                     self._subtitle_changed_t = None
             return
 

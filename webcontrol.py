@@ -609,6 +609,12 @@ def render_tags_page(cfg: dict, msg: str = "") -> str:
         f'<tr><td><input name="tag_{i}" value="{esc(t)}"></td>'
         f'<td><input name="lang_{i}" value="{esc(l)}" size="6" placeholder="nl"></td><td>{esc(note)}</td></tr>'
         for i, (t, l, note) in enumerate(rows))
+    mode = str(cfg.get("rfid_mode", "switch")).lower()
+    modes = [("switch", "switch: keep playing in the new language"),
+             ("restart", "restart: from the top in the new language"),
+             ("hybrid", "hybrid: switch; the same language again: from the top"),
+             ("smart", "smart: from the top early in the video, else switch; again: from the top")]
+    mode_opts = "".join(f'<option value="{m}"{" selected" if m == mode else ""}>{esc(t)}</option>' for m, t in modes)
     rd = "".join(f"<li>{esc(r)}</li>" for r in readers) or "<li>none learned yet (readers that name themselves are found anyway)</li>"
     return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RFID tags</title><style>body{{font-family:sans-serif;max-width:900px;margin:1em auto;padding:0 1em}}
@@ -618,7 +624,12 @@ td{{padding:.2em .5em}} input{{font:inherit}} .msg{{background:#efe;padding:.5em
 <p>Hold a tag to the reader, reload this page: it is at the top. Give it a language code
 (ISO 639-1: nl, en, de, ...; <code>off</code> = original, no subtitles) and save. Empty = not coupled.
 Languages on this screen: {esc(langs)}.</p>
-<form method="post" action="/tags/save"><table><tr><th>tag</th><th>language</th><th>last read</th></tr>
+<form method="post" action="/tags/save">
+<p><label>When a tag is shown:
+<select name="rfid_mode">{mode_opts}</select></label>
+<label> smart: from the top within the first <input name="rfid_smart_restart_s" size="4"
+value="{esc(cfg.get("rfid_smart_restart_s", 30))}"> s</label></p>
+<table><tr><th>tag</th><th>language</th><th>last read</th></tr>
 {trs}</table><button type="submit">Save tags</button></form>
 <h2>Readers learned</h2><ul>{rd}</ul>
 <p>A reader is found by its name, or learned the first time it types a tag. It needs the
@@ -817,6 +828,12 @@ class Handler(BaseHTTPRequestHandler):
                 if tag and lang:
                     tags[tag] = lang
             cfg["rfid_tags"] = tags
+            m = (form.get("rfid_mode") or ["switch"])[0]
+            cfg["rfid_mode"] = m if m in ("switch", "restart", "hybrid", "smart") else "switch"
+            try:
+                cfg["rfid_smart_restart_s"] = max(0.0, float((form.get("rfid_smart_restart_s") or ["30"])[0]))
+            except ValueError:
+                pass
             save_config(cfg)
             notify_config_changed()
             self._send(200, render_tags_page(cfg, f"Saved: {len(tags)} tag(s) coupled"))
