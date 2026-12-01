@@ -1288,7 +1288,7 @@ class App:
         if mode not in self.RFID_MODES:
             mode = "switch"
         cur = self._preferred_language_active(time.time())
-        norm = lambda x: "off" if x == "off" else mlang.lang_key(x)
+        norm = lambda x: "off" if x == "off" else mlang.norm_lang(x)    # nl-be is not nl
         # the same language again counts only while it is fully on (in the subtitles-only stage
         # their tag brings the audio back: a new choice)
         again = (cur is not None and norm(cur) == norm(lang)
@@ -1347,6 +1347,15 @@ class App:
         if dur and dur - pos < edge:
             return True, f"near the end ({dur - pos:.0f}s left)"
         return False, f"in the middle ({pos:.0f}/{dur:.0f}s)"
+
+    def _exact_tracks(self, pref: str, tl: list[dict]) -> tuple[Optional[int], Optional[int]]:
+        """(audio id, subtitle id) for exactly this language from the playing file's languages.json,
+        each only when mpv has that track; (None, None) when the file has no such list."""
+        idx = mlang.track_index(self._current_video_path())
+        a, s = idx.get(mlang.norm_lang(pref), (None, None))
+        has = lambda ty, i: i is not None and any(t.get("type") == ty and t.get("id") == i
+                                                  and not t.get("external") for t in tl)
+        return (a if has("audio", a) else None), (s if has("sub", s) else None)
 
     def _lang_available(self, lang: str) -> bool:
         """Does the playing video have this language: audio, subtitles or a language file?"""
@@ -1527,8 +1536,10 @@ class App:
         stage = self._lang_stage(time.time())
         if pref is not None and pref != "off" and stage == "subs":
             # the chooser may have gone: default language audio, their subtitles stay a while
-            sub = next((t["id"] for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)
-                        and mlang.same_lang(t.get("lang"), pref)), None)
+            sub = self._exact_tracks(pref, tl)[1]
+            if sub is None:
+                sub = next((t["id"] for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)
+                            and mlang.same_lang(t.get("lang"), pref)), None)
             if sub is not None:
                 aud = next((t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")
                             and mlang.same_lang(t.get("lang"), self.default_lang)), None)
@@ -1591,8 +1602,11 @@ class App:
             set_sub("no")
             return True
 
+        # 0) the file's languages.json knows exactly (regions too: nl-be is "nld" in the file)
+        exact_a, exact_s = self._exact_tracks(pref, tl)
         # 1) audio in the chosen language: a track of the file first, then a language file
-        dub = next((t["id"] for t in own if mlang.same_lang(t.get("lang"), pref)), None)
+        dub = exact_a if exact_a is not None else next(
+            (t["id"] for t in own if mlang.same_lang(t.get("lang"), pref)), None)
         if dub is None:
             dub = next((t["id"] for t in audio if t.get("external") and mlang.same_lang(t.get("lang"), pref)), None)
         if dub is None:
@@ -1611,7 +1625,8 @@ class App:
                     log(f"LANG {pref}: audio from {f.name} (track {dub})")
                 except Exception as e:
                     log(f"LANG {pref}: audio-add {f} failed: {e!r}")
-        sub = next((t["id"] for t in subs if mlang.same_lang(t.get("lang"), pref)), None)
+        sub = exact_s if exact_s is not None else next(
+            (t["id"] for t in subs if mlang.same_lang(t.get("lang"), pref)), None)
         if dub is not None:
             set_audio(dub)
             set_sub(sub if (sub is not None and self.subtitles_with_audio_lang) else "no")

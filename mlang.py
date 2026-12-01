@@ -131,3 +131,48 @@ def group_videos(files: Iterable[Path], prefer: Iterable[str] = ()) -> tuple[lis
         variants[main] = {lang: p for lang, p in g.items() if lang}
     videos.sort()
     return videos, variants
+
+
+_INDEX_CACHE: dict[Path, tuple[float, dict[str, tuple[Optional[int], Optional[int]]]]] = {}
+
+
+def track_index(video: Optional[Path]) -> dict[str, tuple[Optional[int], Optional[int]]]:
+    """Exact languages of a file from its "<name>.languages.json" (written by Dubaai's kiosk export):
+    {lang: (audio track id, subtitle track id)}, ids as mpv numbers them (1-based per type). The
+    tracks are listed in file order; this tells regional ones apart (nl-be "Vlaams" and nl are
+    both "nld" in the file). {} when there is no such file."""
+    if video is None:
+        return {}
+    f = video.with_name(video.stem + ".languages.json")
+    try:
+        mtime = f.stat().st_mtime
+    except OSError:
+        return {}
+    hit = _INDEX_CACHE.get(f)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    out: dict[str, tuple[Optional[int], Optional[int]]] = {}
+    try:
+        import json
+        data = json.loads(f.read_text(encoding="utf-8"))
+        entries = data.get("tracks") if isinstance(data, dict) else data
+        if not isinstance(entries, list):
+            entries = next((v for v in data.values() if isinstance(v, list)), []) if isinstance(data, dict) else []
+        aid = sid = 0
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            a = s = None
+            if e.get("track") == "audio":
+                aid += 1
+                a = aid
+            if e.get("subtitles"):
+                sid += 1
+                s = sid
+            lang = norm_lang(e.get("lang"))
+            if lang and lang not in out:
+                out[lang] = (a, s)
+    except Exception:
+        out = {}
+    _INDEX_CACHE[f] = (mtime, out)
+    return out
