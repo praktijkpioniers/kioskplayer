@@ -92,6 +92,14 @@ def lang_suffix(stem: str) -> tuple[str, Optional[str]]:
     return base, tok
 
 
+def _slot_rank(p: Path) -> tuple[int, int, str]:
+    """Which of two files with the same name wins (lower first): a video over audio, then one with a
+    .languages.json (a multilingual export, e.g. Dubaai's MKV next to the old MP4), then .mkv."""
+    video = p.suffix.lower() in VIDEO_EXTS
+    indexed = p.with_name(p.stem + ".languages.json").exists()
+    return (0 if video else 1, 0 if indexed else (1 if p.suffix.lower() == ".mkv" else 2), p.name)
+
+
 def group_videos(files: Iterable[Path], prefer: Iterable[str] = ()) -> tuple[list[Path], dict[Path, dict[str, Path]]]:
     """Split a folder's media files into the videos to play and, per video, its other-language files.
 
@@ -108,9 +116,8 @@ def group_videos(files: Iterable[Path], prefer: Iterable[str] = ()) -> tuple[lis
         base, lang = lang_suffix(p.stem)
         g = groups.setdefault((p.parent, base), {})
         key = norm_lang(lang) if lang else None
-        if key in g:                                   # two files for one slot: keep a video over audio
-            if g[key].suffix.lower() in VIDEO_EXTS:
-                continue
+        if key in g and _slot_rank(g[key]) <= _slot_rank(p):
+            continue                                   # two files for one slot: keep the better one
         g[key] = p
     videos: list[Path] = []
     variants: dict[Path, dict[str, Path]] = {}

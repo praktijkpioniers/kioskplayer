@@ -53,6 +53,15 @@ check("Solo none", variants[d / "Solo.mp4"], {})
 _, v2 = mlang.group_videos(files, ["en"])
 check("prefer en: Fort.en stands in", d / "Fort.en.mp4" in v2, True)
 
+# the same video as .mp4 and as a multilingual .mkv (+ .languages.json): the .mkv plays
+td = Path(tempfile.mkdtemp())
+for n in ["Waaier.mp4", "Waaier.mkv", "Waaier.languages.json", "Solo.mp4", "Solo.webm"]:
+    (td / n).write_text("{}")
+for order in (sorted, lambda x: sorted(x, reverse=True)):
+    vids, _ = mlang.group_videos(order(td.iterdir()))
+    check("mkv with languages.json wins over mp4", [p.name for p in vids], ["Solo.mp4", "Waaier.mkv"])
+check("index read", mlang.track_index(td / "Waaier.mkv"), {})
+
 # ── tag readers: typing speed ─────────────────────────────────────────────────
 got: list[str] = []
 tr = tagreader.TagReaders(on_tag=lambda t, i: got.append(t), log=lambda m: None,
