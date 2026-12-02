@@ -97,12 +97,14 @@ def lang_suffix(stem: str) -> tuple[str, Optional[str]]:
 _DUB_RE = re.compile(r"\.dub\d*$", re.I)
 
 
-def _slot_rank(p: Path) -> tuple[int, int, str]:
+def _slot_rank(p: Path) -> tuple[int, int, int, str]:
     """Which of two files with the same name wins (lower first): a video over audio, then one with a
     .languages.json (a multilingual export, e.g. Dubaai's MKV next to the old MP4), then .mkv."""
     video = p.suffix.lower() in VIDEO_EXTS
     indexed = p.with_name(p.stem + ".languages.json").exists()
-    return (0 if video else 1, 0 if indexed else (1 if p.suffix.lower() == ".mkv" else 2), p.name)
+    m = re.search(r"\.dub(\d+)$", p.stem, re.I)       # more dubbed languages first (.dub20 over .dub7)
+    return (0 if video else 1, 0 if indexed else (1 if p.suffix.lower() == ".mkv" else 2),
+            -(int(m.group(1)) if m else 0), p.name)
 
 
 def group_videos(files: Iterable[Path], prefer: Iterable[str] = ()) -> tuple[list[Path], dict[Path, dict[str, Path]]]:

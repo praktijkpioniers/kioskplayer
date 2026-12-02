@@ -61,6 +61,10 @@ for order in (sorted, lambda x: sorted(x, reverse=True)):
     vids, _ = mlang.group_videos(order(td.iterdir()))
     check("mkv with languages.json wins over mp4", [p.name for p in vids], ["Solo.mp4", "Waaier.mkv"])
 check("index read", mlang.track_index(td / "Waaier.mkv"), {})
+td3 = Path(tempfile.mkdtemp())
+for n in ["V.mp4", "V.dub1.mkv", "V.dub1.languages.json", "V.dub20.mkv", "V.dub20.languages.json", "V.dub7.mkv"]:
+    (td3 / n).write_text("{}")
+check("dub20 beats dub1 and dub7", [p.name for p in mlang.group_videos(list(td3.iterdir()))[0]], ["V.dub20.mkv"])
 # Dubaai's marked export "<name>.dub20.mkv" (+ "<name>.dub20.languages.json") replaces "<name>.mp4"
 # in the same list position: the players choose their video by position (active_video)
 td2 = Path(tempfile.mkdtemp())
