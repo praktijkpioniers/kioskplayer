@@ -49,6 +49,9 @@ NAMES = {
     "pl": "Polski", "tr": "Türkçe", "sa": "संस्कृतम्", "sh": "Srpskohrvatski",
 }
 
+# "<lang>-x-clear": the original language, re-voiced clearly (Dubaai's "revoiced" track)
+CLEAR = {"nl": "extra duidelijk", "en": "extra clear", "de": "besonders deutlich"}
+
 
 def norm_lang(code: object) -> str:
     """Lowercase, '-' as separator, 3-letter primary codes folded to 2 letters: 'pt_BR' -> 'pt-br',
@@ -75,6 +78,8 @@ def label(code: object) -> str:
     c = norm_lang(code)
     if not c or c == "off":
         return "OFF"
+    if c.endswith("-x-clear"):
+        return f"{label(c[:-8])} ({CLEAR.get(lang_key(c), 'clear')})"
     return NAMES.get(c) or NAMES.get(lang_key(c)) or c.upper()
 
 
@@ -185,6 +190,8 @@ def track_index(video: Optional[Path]) -> dict[str, tuple[Optional[int], Optiona
                 sid += 1
                 s = sid
             lang = norm_lang(e.get("lang"))
+            if lang and e.get("revoiced"):          # the original language re-voiced, clearer:
+                lang = f"{lang}-x-clear"            # chosen as "nl-x-clear" (falls back to nl)
             if lang and lang not in out:
                 out[lang] = (a, s)
     except Exception:

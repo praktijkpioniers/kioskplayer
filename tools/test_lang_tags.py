@@ -77,6 +77,19 @@ check("dub20 takes the original's place", [p.name for p in vids],
 check("dub20 index file found", (td2 / "Ok45 V18 Waterlinie.dub20.languages.json").exists()
       and mlang._slot_rank(td2 / "Ok45 V18 Waterlinie.dub20.mkv")[1] == 0, True)
 
+# Dubaai's re-voiced original as the last audio track: "nl-x-clear"; nothing else shifts
+td5 = Path(tempfile.mkdtemp()); (td5 / "W.dub20.mkv").write_text("x")
+import json as _json
+(td5 / "W.dub20.languages.json").write_text(_json.dumps({"languages": [
+    {"lang": "nl", "track": "audio", "original": True, "subtitles": True},
+    {"lang": "en", "track": "audio", "subtitles": True},
+    {"lang": "nl-BE", "track": "audio", "subtitles": True},
+    {"lang": "nl", "track": "audio", "subtitles": False, "revoiced": True}]}))
+check("revoiced track", mlang.track_index(td5 / "W.dub20.mkv"),
+      {"nl": (1, 1), "en": (2, 2), "nl-be": (3, 3), "nl-x-clear": (4, None)})
+check("clear label", mlang.label("nl-x-clear"), "Nederlands (extra duidelijk)")
+check("clear is Dutch", mlang.same_lang("nl-x-clear", "nl"), True)
+
 # ── tag readers: typing speed ─────────────────────────────────────────────────
 got: list[str] = []
 tr = tagreader.TagReaders(on_tag=lambda t, i: got.append(t), log=lambda m: None,
