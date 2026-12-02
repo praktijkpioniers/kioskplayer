@@ -61,6 +61,17 @@ for order in (sorted, lambda x: sorted(x, reverse=True)):
     vids, _ = mlang.group_videos(order(td.iterdir()))
     check("mkv with languages.json wins over mp4", [p.name for p in vids], ["Solo.mp4", "Waaier.mkv"])
 check("index read", mlang.track_index(td / "Waaier.mkv"), {})
+# Dubaai's marked export "<name>.dub20.mkv" (+ "<name>.dub20.languages.json") replaces "<name>.mp4"
+# in the same list position: the players choose their video by position (active_video)
+td2 = Path(tempfile.mkdtemp())
+for n in ["Anne.mp4", "Ok45 V18 Waterlinie.mp4", "Ok45 V18 Waterlinie.dub20.mkv",
+          "Ok45 V18 Waterlinie.dub20.languages.json", "Uitleggers.mp4"]:
+    (td2 / n).write_text("{}")
+vids, _ = mlang.group_videos(list(td2.iterdir()))
+check("dub20 takes the original's place", [p.name for p in vids],
+      ["Anne.mp4", "Ok45 V18 Waterlinie.dub20.mkv", "Uitleggers.mp4"])
+check("dub20 index file found", (td2 / "Ok45 V18 Waterlinie.dub20.languages.json").exists()
+      and mlang._slot_rank(td2 / "Ok45 V18 Waterlinie.dub20.mkv")[1] == 0, True)
 
 # ── tag readers: typing speed ─────────────────────────────────────────────────
 got: list[str] = []

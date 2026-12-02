@@ -19,6 +19,7 @@ script (``pt-br``, ``isv-cyrl``). Files and tracks may use ISO 639-2 (``nld``/``
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -92,6 +93,10 @@ def lang_suffix(stem: str) -> tuple[str, Optional[str]]:
     return base, tok
 
 
+# a marker in a multilingual export's name, e.g. "<name>.dub20.mkv" (20 dubbed languages)
+_DUB_RE = re.compile(r"\.dub\d*$", re.I)
+
+
 def _slot_rank(p: Path) -> tuple[int, int, str]:
     """Which of two files with the same name wins (lower first): a video over audio, then one with a
     .languages.json (a multilingual export, e.g. Dubaai's MKV next to the old MP4), then .mkv."""
@@ -114,6 +119,7 @@ def group_videos(files: Iterable[Path], prefer: Iterable[str] = ()) -> tuple[lis
         if ext not in VIDEO_EXTS and ext not in AUDIO_EXTS:
             continue
         base, lang = lang_suffix(p.stem)
+        base = _DUB_RE.sub("", base)                    # "X.dub20.mkv" is a version of "X.mp4"
         g = groups.setdefault((p.parent, base), {})
         key = norm_lang(lang) if lang else None
         if key in g and _slot_rank(g[key]) <= _slot_rank(p):
