@@ -180,6 +180,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Tags seen and readers learned are kept in rfid_state_dir (the web page shows them).
     "rfid_enabled": True,
     "rfid_tags": {},
+    # the museum's tag registry (track, see the langphone design): a tag not in rfid_tags is looked
+    # up as GET <url>/<10-digit tag> -> {"lang": .., "fallback": ..} (404 = unknown). "" = off.
+    # The visitor paired the wristband at the language phone; fallback is played when this video
+    # lacks lang.
+    "tag_registry_url": "",
+    "tag_registry_timeout_s": 2.0,
     # what a tag does besides choosing its language:
     #   "switch"  keep playing, now in that language (idle: only choose it)
     #   "restart" start the video from the top in that language (idle: start it)
@@ -1266,10 +1272,51 @@ class App:
         tags = cfg.get("rfid_tags") or {}
         return {self.tag_key(t): str(lang).lower() for t, lang in tags.items()} if isinstance(tags, dict) else {}
 
+    def _registry_lookup(self, tag: str, info: dict) -> None:
+        """Ask the tag registry (in a thread: the network may be slow) and queue the answer as a tag."""
+        base = str(self.cfg.get("tag_registry_url") or "").rstrip("/")
+        url = f"{base}/{tag.strip().zfill(10)}"
+        res: dict = {"lang": "", "fallback": ""}
+        try:
+            import urllib.request, urllib.error
+            with urllib.request.urlopen(url, timeout=float(self.cfg.get("tag_registry_timeout_s", 2.0))) as r:
+                data = json.loads(r.read().decode("utf-8") or "{}")
+            res = {"lang": str(data.get("lang") or "").lower(), "fallback": str(data.get("fallback") or "").lower()}
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                log(f"TAG registry {url}: HTTP {e.code}")
+        except Exception as e:
+            log(f"TAG registry {url}: {e!r}")
+        self._tag_q.put((tag, dict(info, _registry=res)))
+
+    def _pick_lang(self, lang: str, fallback: str) -> str:
+        """The registry's language, or its fallback when this screen's video lacks it and has that."""
+        if not fallback or not lang:
+            return lang or fallback
+        try:
+            if self.state == "PLAYING" and not self._is_slideshow_mode():
+                ok = self._lang_available
+            else:
+                v = self._current_video_path()
+                have = set(mlang.track_index(v)) | set((self.lang_variants or {}).get(v, {})) if v else set()
+                if not have:
+                    return lang
+                ok = lambda l: any(mlang.same_lang(h, l) for h in have)
+            return lang if ok(lang) or not ok(fallback) else fallback
+        except Exception:
+            return lang
+
     def _handle_tag(self, tag: str, info: dict) -> None:
         """A tag was read: choose its language, tell the room, and note it for the web page."""
+        reg = info.pop("_registry", None)
         lang = self.rfid_tags.get(self.tag_key(tag))
-        log(f"TAG {tag} from '{info.get('name')}' -> {lang or 'not coupled'}")
+        if reg is not None:
+            lang = self._pick_lang(reg["lang"], reg["fallback"]) or None
+        elif lang is None and self.cfg.get("tag_registry_url") and tag.strip().isdigit():
+            threading.Thread(target=self._registry_lookup, args=(tag, info), daemon=True).start()
+            return
+        log(f"TAG {tag} from '{info.get('name')}' -> {lang or 'not coupled'}"
+            + (f" (registry {reg})" if reg is not None else ""))
         self._note_tag(tag, info, lang)
         if self.room_bus:
             try:

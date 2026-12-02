@@ -629,6 +629,9 @@ Languages on this screen: {esc(langs)}.</p>
 <select name="rfid_mode">{mode_opts}</select></label>
 <label> smart: from the top within the first <input name="rfid_smart_restart_s" size="4"
 value="{esc(cfg.get("rfid_smart_restart_s", 30))}"> s</label></p>
+<p><label>Tag registry (tags paired at the language phone; empty = off):
+<input name="tag_registry_url" size="40" value="{esc(cfg.get("tag_registry_url", ""))}"></label>
+Tags in the table below win over it.</p>
 <table><tr><th>tag</th><th>language</th><th>last read</th></tr>
 {trs}</table><button type="submit">Save tags</button></form>
 <h2>Readers learned</h2><ul>{rd}</ul>
@@ -834,6 +837,8 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["rfid_smart_restart_s"] = max(0.0, float((form.get("rfid_smart_restart_s") or ["30"])[0]))
             except ValueError:
                 pass
+            reg = (form.get("tag_registry_url") or [""])[0].strip()
+            cfg["tag_registry_url"] = reg if reg.startswith(("http://", "https://")) else ""
             save_config(cfg)
             notify_config_changed()
             self._send(200, render_tags_page(cfg, f"Saved: {len(tags)} tag(s) coupled"))
