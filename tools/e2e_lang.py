@@ -73,7 +73,7 @@ t0 = ipc.get_property("time-pos")
 app._choose_language("de", "rfid"); expect("A de: German audio", ("de", None))
 print("     still playing on:", round(t0, 1), "->", round(ipc.get_property("time-pos"), 1))
 app._choose_language("ko", "rfid"); expect("A ko: original audio + Korean subs", ("nl", "ko"))
-app._choose_language("fr", "rfid"); expect("A fr: not there, kept as it was", ("nl", "ko"))
+app._choose_language("fr", "rfid"); expect("A fr: not there, the default (nl audio, no default subtitles set here)", ("nl", None))
 app._choose_language("off", "button"); expect("A off: original, no subs", ("nl", None))
 app.subtitles_with_audio_lang = True
 app._choose_language("en", "rfid"); expect("A en + subtitles_with_audio_lang", ("en", "en"))

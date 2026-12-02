@@ -163,8 +163,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "subtitle_lang_prefer": ["nl", "en", "de", "fr", "es"],
 
     # a language whose audio the video has (a tagged track, or a "<video>.<lang>.mp4/.m4a" file next
-    # to it) plays in that language without subtitles; True: with its subtitles too
-    "subtitles_with_audio_lang": False,
+    # to it) plays in that language with its subtitles too (René 2026-12-02); False: without
+    "subtitles_with_audio_lang": True,
     # the language a video starts in when nobody chose one (or the choice ran out): its audio track
     # in this language when it has one; the file in it when a video only comes as language files
     "default_lang": "nl",
@@ -204,6 +204,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
     "subtitle_remember_s": 120.0,  # remember selection for 2 minutes
     "subtitle_default_on": False,
+    # nobody chose a language: these subtitles, the first one below, the second above it (mpv's
+    # secondary subtitles); a video lacking one shows the other. [] = subtitle_default_on decides.
+    "subtitle_default_langs": ["nl", "en"],
     # "room": a language chosen on one screen goes for every player in the room (needs "room"
     # enabled below) and lasts room_lang_remember_s; "screen": each screen on its own
     "subtitle_scope": "room",
@@ -843,7 +846,7 @@ class App:
         self.subtitle_lang_prefer = [str(x).lower() for x in cfg.get("subtitle_lang_prefer", ["nl","en","de","fr","es"])]
 
         self._subtitle_changed_t: Optional[float] = None
-        self.subtitles_with_audio_lang = bool(cfg.get("subtitles_with_audio_lang", False))
+        self.subtitles_with_audio_lang = bool(cfg.get("subtitles_with_audio_lang", True))
         self.default_lang = mlang.norm_lang(cfg.get("default_lang", "nl"))
         self.lang_full_s = float(cfg.get("lang_full_s", 300.0))
         self._restarted_t = 0.0
@@ -1611,6 +1614,7 @@ class App:
                     if aud is not None:
                         ipc.set_property("aid", aud)
                     ipc.set_property("sid", sub)
+                    ipc.set_property("secondary-sid", "no")
                     ipc.set_property("sub-visibility", True)
                 except Exception:
                     pass
@@ -1627,16 +1631,7 @@ class App:
                     ipc.set_property("aid", want)
                 except Exception:
                     pass
-            # subtitles: the "Default subtitles" setting (mpv would pick one by itself otherwise)
-            sid: Any = "no"
-            if getattr(self, "subtitle_default_on", False):
-                sid = next((t["id"] for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)
-                            and mlang.same_lang(t.get("lang"), self.default_lang)), "no")
-            try:
-                ipc.set_property("sid", sid)
-                ipc.set_property("sub-visibility", sid != "no")
-            except Exception:
-                pass
+            self._set_default_subs(tl)
             return False
         audio = [t for t in tl if t.get("type") == "audio" and isinstance(t.get("id"), int)]
         subs = [t for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)]
@@ -1646,6 +1641,7 @@ class App:
         def set_sub(sid: Any) -> None:
             try:
                 ipc.set_property("sid", sid)
+                ipc.set_property("secondary-sid", "no")
                 ipc.set_property("sub-visibility", sid != "no")
             except Exception:
                 pass
@@ -1696,9 +1692,35 @@ class App:
             set_audio(original)
             set_sub(sub)
             return True
-        # If preferred language not found: do nothing (keep current)
-        log(f"LANG {pref}: not in this video; kept as it was")
+        # not in this video at all: as if nobody chose (default audio and subtitles)
+        log(f"LANG {pref}: not in this video; default audio and subtitles")
+        set_audio(next((t["id"] for t in own if mlang.same_lang(t.get("lang"), self.default_lang)), original))
+        self._set_default_subs(tl)
         return False
+
+    def _set_default_subs(self, tl: list[dict]) -> None:
+        """Nobody chose (or the choice isn't in this video): subtitle_default_langs, e.g. Dutch with
+        English above it; without that list, subtitle_default_on decides (default language or none)."""
+        langs = [str(x) for x in (self.cfg.get("subtitle_default_langs") or [])]
+        if not langs and getattr(self, "subtitle_default_on", False):
+            langs = [self.default_lang]
+        ids: list[int] = []
+        for lang in langs:
+            # the file's own entry for exactly this language first (nl-be and nl are both "nld")
+            i = self._exact_tracks(lang, tl)[1]
+            if i is None:
+                i = next((t["id"] for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)
+                          and mlang.same_lang(t.get("lang"), lang) and t["id"] not in ids), None)
+            if i is not None and i not in ids:
+                ids.append(i)
+        ipc = self.renderer.ipc
+        try:
+            ipc.set_property("sid", ids[0] if ids else "no")
+            ipc.set_property("secondary-sid", ids[1] if len(ids) > 1 else "no")
+            ipc.set_property("sub-visibility", bool(ids))
+            ipc.set_property("secondary-sub-visibility", len(ids) > 1)
+        except Exception:
+            pass
 
 
     THEME_MODE_FOR_STATE = {"IDLE": "idle", "PLAYING": "video"}  # others (SLEEP/MENU/PASSKEY): hidden
