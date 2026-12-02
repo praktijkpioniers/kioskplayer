@@ -631,6 +631,7 @@ Languages on this screen: {esc(langs)}.</p>
 value="{esc(cfg.get("rfid_smart_restart_s", 30))}"> s</label></p>
 <p><label>Tag registry (tags paired at the language phone; empty = off):
 <input name="tag_registry_url" size="40" value="{esc(cfg.get("tag_registry_url", ""))}"></label>
+<label>key: <input name="tag_registry_token" type="password" size="20" placeholder="{'(set)' if cfg.get('tag_registry_token') else ''}"></label>
 Tags in the table below win over it.</p>
 <table><tr><th>tag</th><th>language</th><th>last read</th></tr>
 {trs}</table><button type="submit">Save tags</button></form>
@@ -839,6 +840,9 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             reg = (form.get("tag_registry_url") or [""])[0].strip()
             cfg["tag_registry_url"] = reg if reg.startswith(("http://", "https://")) else ""
+            tok = (form.get("tag_registry_token") or [""])[0].strip()
+            if tok:                                # empty = keep the key that is set
+                cfg["tag_registry_token"] = tok
             save_config(cfg)
             notify_config_changed()
             self._send(200, render_tags_page(cfg, f"Saved: {len(tags)} tag(s) coupled"))

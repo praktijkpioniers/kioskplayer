@@ -185,6 +185,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # The visitor paired the wristband at the language phone; fallback is played when this video
     # lacks lang.
     "tag_registry_url": "",
+    # sent as "Authorization: Bearer <token>" (the registry is reached through track's public
+    # tunnel, so reads need a key; it only reads). Lives in config.json, never in git.
+    "tag_registry_token": "",
     "tag_registry_timeout_s": 2.0,
     # what a tag does besides choosing its language:
     #   "switch"  keep playing, now in that language (idle: only choose it)
@@ -1279,7 +1282,11 @@ class App:
         res: dict = {"lang": "", "fallback": ""}
         try:
             import urllib.request, urllib.error
-            with urllib.request.urlopen(url, timeout=float(self.cfg.get("tag_registry_timeout_s", 2.0))) as r:
+            rq = urllib.request.Request(url, headers={"User-Agent": "kioskplayer"})
+            tok = str(self.cfg.get("tag_registry_token") or "")
+            if tok:
+                rq.add_header("Authorization", f"Bearer {tok}")
+            with urllib.request.urlopen(rq, timeout=float(self.cfg.get("tag_registry_timeout_s", 2.0))) as r:
                 data = json.loads(r.read().decode("utf-8") or "{}")
             res = {"lang": str(data.get("lang") or "").lower(), "fallback": str(data.get("fallback") or "").lower()}
         except urllib.error.HTTPError as e:
