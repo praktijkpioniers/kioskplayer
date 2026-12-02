@@ -149,5 +149,15 @@ tr2 = tagreader.TagReaders(on_tag=lambda t, i: None, log=lambda m: None, sys_dir
 check("keyboard caps", (tr2._info("event0") or {}).get("id"), "1234:abcd")
 check("mouse is no keyboard", tr2._info("event1"), None)
 
+# ── registry language vs its fallback, idle screen: subtitle files count ─────
+import kioskplayer as kp   # noqa: E402
+td4 = Path(tempfile.mkdtemp())
+for n in ["Anne.mp4", "Anne.en.srt", "Anne.de.srt", "Anne_orig.mp4"]:
+    (td4 / n).write_text("x")
+app = object.__new__(kp.App); app.state = "IDLE"; app.cfg = {"play_mode": "VIDEO"}
+app.videos = [td4 / "Anne.mp4"]; app.active_video = 0; app.lang_variants = {}
+for (lang, fb), want in [(("pt", "en"), "en"), (("de", "en"), "de"), (("is", "da"), "is"), (("pt", ""), "pt")]:
+    check(f"registry {lang}/{fb or '-'} on a subtitles-only video", app._pick_lang(lang, fb), want)
+
 print("ALL OK" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

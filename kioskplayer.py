@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import queue
@@ -1305,7 +1306,13 @@ class App:
                 ok = self._lang_available
             else:
                 v = self._current_video_path()
-                have = set(mlang.track_index(v)) | set((self.lang_variants or {}).get(v, {})) if v else set()
+                have: set = set()
+                if v:
+                    have = set(mlang.track_index(v)) | set((self.lang_variants or {}).get(v, {}))
+                    for sub in v.parent.glob(glob.escape(v.stem) + ".*.srt"):     # subtitle files
+                        base, l = mlang.lang_suffix(sub.stem)
+                        if l and base == v.stem:
+                            have.add(l)
                 if not have:
                     return lang
                 ok = lambda l: any(mlang.same_lang(h, l) for h in have)
