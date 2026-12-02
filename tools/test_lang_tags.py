@@ -113,6 +113,10 @@ check("held card: once, again after taken away", held, ["0004123456", "000412345
 named = tagreader.Device("/dev/input/event3", {"name": "Sycreader RFID Technology Co., Ltd SYC ID&IC USB Reader",
                                                 "id": "ffff:0035", "phys": "", "event": "event3"})
 check("named reader known", tr.is_reader(named.info), True)
+for kbname in ["Darfon HP 125 Wired Keyboard", "HP 125 Keyboard", "Logitech K120", "Dell KB216 Wired Keyboard"]:
+    check(f"keyboard '{kbname}' is no reader", tr.is_reader({"name": kbname, "id": "03f0:0000"}), False)
+for rdname in ["125KHz RFID Reader", "IC Reader", "NFC Reader", "USB 125 kHz EM4100"]:
+    check(f"'{rdname}' is a reader", tr.is_reader({"name": rdname, "id": "0000:0000"}), True)
 check("plain keyboard not known", tr.is_reader({"name": "Logitech K120", "id": "046d:c31c"}), False)
 
 # ── sysfs capability bitmap ───────────────────────────────────────────────────

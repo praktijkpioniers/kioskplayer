@@ -41,7 +41,7 @@ KNOWN_IDS = {
     "08ff:0009",   # AuthenTec / "IC Reader"
     "0c27:3bfa",   # RFIDeas pcProx
 }
-NAME_RE = re.compile(r"rfid|reader|125\s*k|13\.56|mifare|nfc|id\s*&\s*ic|em4100|\bproxim", re.I)
+NAME_RE = re.compile(r"rfid|reader|125\s*khz|13\.56\s*mhz|mifare|\bnfc\b|id\s*&\s*ic|em4100|\bproxim", re.I)
 
 KEY_ENTER, KEY_KPENTER, KEY_LEFTSHIFT, KEY_RIGHTSHIFT = 28, 96, 42, 54
 _CHARS = {2: "1", 3: "2", 4: "3", 5: "4", 6: "5", 7: "6", 8: "7", 9: "8", 10: "9", 11: "0",
