@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import glob
+import re
 import json
 import os
 import queue
@@ -63,14 +64,16 @@ except Exception:
 LOG_PATH = Path("/tmp/museum_player.log")
 MPV_LOG_PATH = Path("/tmp/museum_mpv.log")
 
-SKIP_LOG = True
+SKIP_LOG = False   # True: print only (no /tmp/museum_player.log)
 
 
 def log(msg: str) -> None:
+    print(msg, flush=True)
     if SKIP_LOG:
-        print(msg)
         return
     try:
+        if LOG_PATH.exists() and LOG_PATH.stat().st_size > 5_000_000:      # /tmp: keep it small
+            LOG_PATH.replace(LOG_PATH.with_suffix(".log.1"))
         LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         with LOG_PATH.open("a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%F %T')} {msg}\n")
@@ -1279,10 +1282,28 @@ class App:
         tags = cfg.get("rfid_tags") or {}
         return {self.tag_key(t): str(lang).lower() for t, lang in tags.items()} if isinstance(tags, dict) else {}
 
+    @staticmethod
+    def registry_id(tag: object) -> str:
+        """What a reader typed, as the registry's id (the phone's: an EM4100 tag's lower 32 bits as 10
+        decimal digits), or "" when it can't be one. Cheap wedge readers differ:
+          "0008215582"                         10 digits: the id itself (shorter: zero-padded)
+          "12523582", "125,23582", "125:23582"  Wiegand-26: facility (0..255) + card (0..65535) =
+                                               the lower 24 bits (the top byte is 0 on our bands)
+          "007D5C1E", "88007D5C1E"             hex (8 = 32 bits, 10 = the whole EM4100 id)"""
+        t = str(tag).strip().lower()
+        m = re.fullmatch(r"(\d{1,3})[,.:/ -](\d{1,5})", t) or re.fullmatch(r"(\d{3})(\d{5})", t)
+        if m and int(m.group(1)) < 256 and int(m.group(2)) < 65536:
+            return str(int(m.group(1)) << 16 | int(m.group(2))).zfill(10)
+        if re.fullmatch(r"\d{1,10}", t) and int(t) < 1 << 32:
+            return t.zfill(10)
+        if re.fullmatch(r"[0-9a-f]{8}|[0-9a-f]{10}", t):
+            return str(int(t[-8:], 16)).zfill(10)
+        return ""
+
     def _registry_lookup(self, tag: str, info: dict) -> None:
         """Ask the tag registry (in a thread: the network may be slow) and queue the answer as a tag."""
         base = str(self.cfg.get("tag_registry_url") or "").rstrip("/")
-        url = f"{base}/{tag.strip().zfill(10)}"
+        url = f"{base}/{self.registry_id(tag)}"
         res: dict = {"lang": "", "fallback": ""}
         try:
             import urllib.request, urllib.error
@@ -1329,11 +1350,12 @@ class App:
         lang = self.rfid_tags.get(self.tag_key(tag))
         if reg is not None:
             lang = self._pick_lang(reg["lang"], reg["fallback"]) or None
-        elif lang is None and self.cfg.get("tag_registry_url") and tag.strip().isdigit():
+        elif lang is None and self.cfg.get("tag_registry_url") and self.registry_id(tag):
             threading.Thread(target=self._registry_lookup, args=(tag, info), daemon=True).start()
             return
+        rid = self.registry_id(tag)
         log(f"TAG {tag} from '{info.get('name')}' -> {lang or 'not coupled'}"
-            + (f" (registry {reg})" if reg is not None else ""))
+            + (f" (registry {rid}: {reg})" if reg is not None else ""))
         self._note_tag(tag, info, lang)
         if self.room_bus:
             try:
