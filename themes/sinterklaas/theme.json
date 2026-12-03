@@ -265,6 +265,22 @@
   "piet_g3d": {
    "anim": "anim/piet_g",
    "unit": 0.115
+  },
+  "chocoletter_s": {
+   "file": "chocoletter.png",
+   "height": 0.05
+  },
+  "shoe_s": {
+   "file": "shoe.png",
+   "height": 0.06
+  },
+  "shoe_bs": {
+   "file": "shoe_b.png",
+   "height": 0.06
+  },
+  "sack_s": {
+   "file": "presents_b.png",
+   "height": 0.07
   }
  },
  "elements": [
@@ -794,7 +810,9 @@
     "candy_s"
    ],
    "candy_held": [
-    "candy_s"
+    "candy_s",
+    "candy_s",
+    "chocoletter_s"
    ],
    "min": 1,
    "full": 8,
@@ -848,7 +866,9 @@
     "sint3d"
    ],
    "gifts": [
-    "gift_s"
+    "gift_s",
+    "gift_s",
+    "chocoletter_s"
    ],
    "gift_chance": 0.5,
    "max_kids": 3,
@@ -917,6 +937,116 @@
    ],
    "with": "kid",
    "pick_chance": 0.1
+  },
+  {
+   "_doc": "shoe night: kid puts its shoe out (carrot for Ozosnel), Ozosnel may eat the carrot, a Piet fills it, the kid finds it; a naughty kid (slingshot) finds it empty (René 2026-12-03)",
+   "type": "shoenight",
+   "kids": [
+    "kid_m00",
+    "kid_m01",
+    "kid_m02",
+    "kid_m03",
+    "kid_m04",
+    "kid_m05",
+    "kid_m06",
+    "kid_m07",
+    "kid_m08",
+    "kid_m09",
+    "kid_m10",
+    "kid_m11",
+    "kid_m12",
+    "kid_m13"
+   ],
+   "shoes": [
+    "shoe_s",
+    "shoe_bs"
+   ],
+   "shoes_plain": [],
+   "gifts": [
+    "candy_s",
+    "gift_s",
+    "chocoletter_s"
+   ],
+   "piets": [
+    "piet3d",
+    "piet_b3d",
+    "piet_c3d",
+    "piet_d3d",
+    "piet_e3d",
+    "piet_f3d",
+    "piet_g3d"
+   ],
+   "horse": "horse3d",
+   "horse_chance": 0.6,
+   "carrot_chance": 0.7,
+   "naughty_chance": 0.15,
+   "slingshot": [],
+   "gap": [
+    8,
+    20
+   ],
+   "pick_chance": 0.1,
+   "sprite": "kid_m00",
+   "room_unique": false,
+   "max_active": 1,
+   "min": 1,
+   "full": 8,
+   "every": [
+    300,
+    700
+   ],
+   "video_min": 7,
+   "group": [
+    "walker"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
+   ]
+  },
+  {
+   "_doc": "a naughty kid shoots a pepernoot at a Piet with a sack: into the sack it goes, carried off wriggling (René 2026-12-03)",
+   "type": "naughty",
+   "kids": [
+    "kid_m00",
+    "kid_m01",
+    "kid_m02",
+    "kid_m03",
+    "kid_m04",
+    "kid_m05",
+    "kid_m06",
+    "kid_m07",
+    "kid_m08",
+    "kid_m09",
+    "kid_m10",
+    "kid_m11",
+    "kid_m12",
+    "kid_m13"
+   ],
+   "piets": [
+    "piet_b3d",
+    "piet_e3d",
+    "piet_g3d"
+   ],
+   "sack": "sack_s",
+   "slingshot": "",
+   "ammo": "pepernoot",
+   "sprite": "kid_m00",
+   "room_unique": false,
+   "max_active": 1,
+   "min": 3,
+   "full": 8,
+   "every": [
+    700,
+    1500
+   ],
+   "video_min": 7,
+   "group": [
+    "walker",
+    "piet"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
+   ]
   }
  ],
  "shouts": [

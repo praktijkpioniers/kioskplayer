@@ -194,6 +194,12 @@ local function person(el, spr, x, dir, ground)
         if a.yf then y = a.yf(a) end
         local l = layer(a.spr, frame, a.dir < 0, a.x, y)
         a.cx = a.x
+        if a.carry then      -- on his back, over the shoulder; a bag with someone in it wriggles
+            local u, c = unit(a.spr), a.carry
+            local wr = a.wriggle and (math.sin(t * 9) * 0.06 + math.max(0, math.sin(t * 2.3)) * math.sin(t * 23) * 0.05) * u or 0
+            local cx = a.x - a.dir * 0.35 * u + wr
+            return true, { { spr = c, frame = 0, variant = a.dir < 0, x = cx - c.w / 2, y = y - 1.45 * u - c.h * 0.55 - math.abs(wr) }, l }
+        end
         return true, l.x, l.y, l.frame, l.variant
     end
     a.leave = function() a.dead = true end
@@ -1004,6 +1010,210 @@ function S.meet(el, _, h)
     return a
 end
 
+-- is someone of these groups about (another scene, a performer), apart from mine?
+local function busy(groups, mine)
+    for _, x in ipairs(E.actors()) do
+        if not mine[x] and not x.dead then
+            for _, g in ipairs(x.groups or {}) do
+                for _, w in ipairs(groups) do if g == w then return true end end
+            end
+        end
+    end
+    return false
+end
+
+-- ── shoe night (René 2026-12-03): a kid puts its shoe out (a carrot in it for Ozosnel), goes; now and then
+-- Ozosnel comes by alone and eats the carrot; a Piet comes and puts candy, a present or a chocolate letter
+-- in it; the kid comes back, finds it and cheers. A naughty kid (a slingshot in its hand) finds it empty.
+-- Between the visits the shoe stands there alone and the screen is free for others (no groups held).
+function S.shoenight(el, _, h)
+    local W, H = E.W(), E.H()
+    local kids = sprites_of(el.kids)
+    local shoes = sprites_of(el.shoes)
+    if #kids == 0 or #shoes == 0 or E.free_ids() < 10 then return nil end
+    local thing = function(list) local l = sprites_of(list); return #l > 0 and pick(l) or nil end
+    local ks = pick(kids)
+    local uk = unit(ks)
+    local side = math.random() < 0.5 and 1 or -1
+    local sx = E.free_x(0.15 * W, 0.85 * W)
+    local naughty = math.random() < (el.naughty_chance or 0.15)
+    local carrot = math.random() < (el.carrot_chance or 0.7)
+    local sling = naughty and thing(el.slingshot) or nil
+    local mine, cast = {}, {}
+    local a = { el = el, spr = ks, sint = "shoenight" }
+    mine[a] = true
+    local function enter(p) if E.add(p, el) then cast[#cast + 1] = p; mine[p] = true; return p end end
+    local function edge(d, u) return d > 0 and W + 2 * u or -2 * u end
+
+    -- the shoe on the ground: drawn with what is in it
+    local shoe = { el = { type = "sint_shoe", hz = 4, video_min = el.video_min or 0 }, uncounted = true, layers = 2 }
+    shoe.spr = carrot and pick(shoes) or (thing(el.shoes_plain) or pick(shoes))
+    function shoe.update()
+        if shoe.dead then return false end
+        local sp = shoe.spr
+        local L = { { spr = sp, frame = 0, variant = side < 0, x = sx - sp.w / 2, y = H - sp.h } }
+        if shoe.item then
+            local it = shoe.item
+            L[2] = { spr = it, frame = 0, variant = false, x = sx - it.w / 2 + (side > 0 and -0.15 or 0.15) * sp.w, y = H - sp.h * 0.75 - it.h * 0.6 }
+        end
+        return true, L
+    end
+
+    local ph, pt, wait_till = "kid", 0, 0
+    local kid, visitor
+    local function phase(name, groups) ph, pt = name, 0; a.groups = groups end
+    local function start_kid(back)
+        kid = kid_person(el, ks, edge(-side, uk), side)
+        kid.hold = sling
+        local stand = sx - side * 0.55 * uk
+        if back then
+            kid.go({ { clip = "walk", walk_to = stand }, { clip = "give", face = side, on_end = function()
+                local got = shoe.item
+                shoe.dead = true
+                if got then
+                    kid.hold = got
+                    kid.go({ { clip = "cheer" }, { clip = "cheer" }, { clip = kid.spr.clips.skip and "skip" or "walk", walk_to = edge(-side, uk), v = kid.v * 1.4,
+                               on_end = function() kid.dead = true end } })
+                else          -- nothing: a long look, then off, slowly
+                    kid.go({ { clip = "idle", dur = 1.5 }, { clip = "turn_front" }, { clip = "idle", dur = 1.8 },
+                             { clip = "walk", walk_to = edge(-side, uk), v = kid.v * 0.6, on_end = function() kid.dead = true end } })
+                end
+            end } })
+        else
+            kid.go({ { clip = "walk", walk_to = stand }, { clip = "give", face = side, on_start = function()
+                        mp.add_timeout(0.5, function() if not E.add(shoe, shoe.el) then shoe.dead = true end end)
+                    end },
+                     { clip = "idle", dur = 0.8 }, { clip = "cheer" },
+                     { clip = "walk", walk_to = edge(-side, uk), on_end = function() kid.dead = true end } })
+        end
+        enter(kid)
+    end
+    start_kid(false)
+    a.groups = { "walker" }
+
+    local function next_wait() phase("wait", {}); wait_till = rnd(range(el.gap, 10)) end
+    local plan = {}
+    if carrot and math.random() < (el.horse_chance or 0.6) and sprite(el.horse or "") then plan[#plan + 1] = "horse" end
+    plan[#plan + 1] = "piet"
+    plan[#plan + 1] = "back"
+
+    local function start(what)
+        if what == "horse" then
+            local hs = sprite(el.horse)
+            local uh = unit(hs)
+            local d = math.random() < 0.5 and 1 or -1
+            visitor = person(el, hs, edge(-d, 3 * uh), d)
+            visitor.uncounted = true
+            -- its head (the front, about a body length forward of the origin) over the shoe
+            visitor.go({ { clip = "walk", walk_to = sx - d * (el.horse_reach or 1.6) * uh },
+                         { clip = "headlow", dur = 0.8 },
+                         { clip = "graze", on_end = function() shoe.spr = thing(el.shoes_plain) or shoe.spr end },
+                         { clip = "graze" }, { clip = "shake" },
+                         { clip = "walk", walk_to = edge(d, 3 * uh), on_end = function() visitor.dead = true end } })
+            enter(visitor)
+            phase("horse", { "walker" })
+        elseif what == "piet" then
+            local ps = thing(el.piets)
+            local up = unit(ps)
+            local d = math.random() < 0.5 and 1 or -1
+            visitor = person(el, ps, edge(-d, up), d)
+            visitor.uncounted = true
+            local gift = (not naughty) and thing(el.gifts) or nil
+            visitor.go({ { clip = "walk", walk_to = sx - d * 0.5 * up },
+                         { clip = "pick", face = d, on_start = function()
+                             mp.add_timeout(0.6, function() if gift then shoe.item = gift end end)
+                         end },
+                         { clip = "idle", dur = naughty and 1.6 or 0.4 }, { clip = naughty and "turn_front" or "hop" },
+                         { clip = "walk", walk_to = edge(d, up), on_end = function() visitor.dead = true end } })
+            enter(visitor)
+            phase("piet", { "walker", "piet" })
+        else
+            start_kid(true)
+            phase("back", { "walker" })
+        end
+    end
+
+    function a.update(dt)
+        pt = pt + dt
+        if shoe.dead and ph ~= "back" and ph ~= "kid" then return false end      -- (cleared away)
+        if ph == "kid" or ph == "horse" or ph == "piet" then
+            local who = ph == "kid" and kid or visitor
+            if who.dead then next_wait() elseif pt > 60 then who.dead = true end
+        elseif ph == "wait" then
+            if pt >= wait_till then
+                local what = plan[1]
+                local groups = what == "piet" and { "walker", "piet" } or { "walker" }
+                if not busy(groups, mine) then table.remove(plan, 1); start(what) end
+            end
+        elseif ph == "back" then
+            if kid.dead then return false end
+            if pt > 60 then kid.dead = true; shoe.dead = true end
+        end
+        return true, -10000, -10000, 0, false
+    end
+    a.leave = function()
+        for _, p in ipairs(cast) do p.dead = true end
+        shoe.dead = true
+        ph = "back"
+        if kid then kid.dead = true end
+    end
+    return a
+end
+
+-- ── a naughty kid (a slingshot) meets a Piet with a sack: it shoots a pepernoot at him, he jumps, picks
+-- it up and into the sack it goes; off he goes, the sack wriggling (René 2026-12-03)
+function S.naughty(el, _, h)
+    local W, H = E.W(), E.H()
+    local kids = sprites_of(el.kids)
+    local ps = sprites_of(el.piets)
+    local sack = sprite(el.sack or "")
+    if #kids == 0 or #ps == 0 or not sack or E.free_ids() < 8 then return nil end
+    local side = math.random() < 0.5 and 1 or -1
+    local mx = E.free_x(0.3 * W, 0.7 * W)
+    local ks, pspr = pick(kids), pick(ps)
+    local uk, up = unit(ks), unit(pspr)
+    local cast = {}
+    local a = { el = el, spr = ks, sint = "naughty" }
+    local kid = kid_person(el, ks, side > 0 and -1.5 * uk or W + 1.5 * uk, side)
+    kid.hold = sprite(el.slingshot or "")
+    kid.go({ { clip = "walk", walk_to = mx - side * 1.6 * up }, { clip = "idle", dur = 0.2, face = side } })
+    local piet = person(el, pspr, side > 0 and W + 1.5 * up or -1.5 * up, -side)
+    piet.uncounted, piet.layers = true, 2
+    piet.go({ { clip = "walk", walk_to = mx + side * 0.6 * up }, { clip = "idle", dur = 0.2, face = -side } })
+    for _, p in ipairs({ kid, piet }) do if E.add(p, el) then cast[#cast + 1] = p end end
+    if #cast < 2 then for _, p in ipairs(cast) do p.dead = true end return nil end
+    local ph, pt, ev = "come", 0, {}
+    local function at(t, fn) ev[#ev + 1] = { at = t, fn = fn } end
+    local nut = sprite(el.ammo or "pepernoot")
+    function a.update(dt)
+        pt = pt + dt
+        if ph == "come" then
+            if not kid.steps[1] and not piet.steps[1] then
+                ph, pt = "act", 0
+                kid.go({ { clip = "give" }, { clip = "idle", dur = 0.3 } })              -- aims, lets go
+                at(0.5, function() if nut then fly(nut, kid.x + side * 0.3 * uk, kid.ground - 1.3 * uk, piet.x, piet.ground - 1.9 * up, 0.35) end end)
+                at(0.9, function() piet.go({ { clip = "hop" }, { clip = "turn_front" }, { clip = "idle", dur = 0.8 }, { clip = "turn_side", face = -side } }) end)
+                at(1.2, function() kid.go({ { clip = "cheer" }, { clip = "idle", dur = 1.5 } }) end)
+                at(3.6, function()
+                    piet.go({ { clip = "walk", walk_to = kid.x + side * 0.7 * up }, { clip = "pick", face = -side, on_start = function()
+                        mp.add_timeout(0.5, function() kid.dead = true; piet.carry, piet.wriggle = sack, true end)
+                    end }, { clip = "idle", dur = 0.6 },
+                    { clip = "walk", walk_to = side > 0 and W + 2 * up or -2 * up, on_end = function() piet.dead = true end } })
+                end)
+            elseif pt > 40 then ph = "go" end
+        elseif ph == "act" then
+            for i = #ev, 1, -1 do local e = ev[i]; if pt >= e.at then table.remove(ev, i); e.fn() end end
+            if #ev == 0 then ph = "go" end
+        else
+            if piet.dead and kid.dead then return false end
+            if pt > 40 then piet.dead, kid.dead = true, true end
+        end
+        return true, -10000, -10000, 0, false
+    end
+    a.leave = function() piet.dead, kid.dead = true, true end
+    return a
+end
+
 function S.intocht(el, spr, h)
     local stage = (h and h.stage) or S.force_stage or "harbour"
     S.force_stage = nil
@@ -1040,6 +1250,10 @@ function S.install(api)
     E.spawn.telescope = S.telescope
     E.spawn.intocht = S.intocht
     E.spawn.meet = S.meet
+    E.spawn.shoenight = S.shoenight
+    E.spawn.naughty = S.naughty
+    mp.add_forced_key_binding("Ctrl+F9", "sint-shoenight", function() force("shoenight") end)
+    mp.add_forced_key_binding("Alt+F9", "sint-naughty", function() force("naughty") end)
     if E.set_hook then E.set_hook("toss", toss) end
     mp.add_forced_key_binding("Ctrl+F10", "sint-meet", function()      -- the next meeting now (each kind in turn)
         local list = {}
