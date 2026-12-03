@@ -200,6 +200,7 @@ local function person(el, spr, x, dir, ground)
             local cx = a.x - a.dir * 0.35 * u + wr
             return true, { { spr = c, frame = 0, variant = a.dir < 0, x = cx - c.w / 2, y = y - 1.45 * u - c.h * 0.55 - math.abs(wr) }, l }
         end
+        if a.listed then return true, { l } end     -- (added with layers for a carried sack: always a list)
         return true, l.x, l.y, l.frame, l.variant
     end
     a.leave = function() a.dead = true end
@@ -351,11 +352,11 @@ local function walk_on(dir_, el, stage, cast)
     return nxt
 end
 
-local function new_cast(el, spr_name, x, y, dir)
+local function new_cast(el, spr_name, x, y, dir, layers)
     local spr = sprite(spr_name)
     if not spr then return nil end
     local p = person(el, spr, x, dir, y)
-    p.uncounted = true
+    p.uncounted, p.layers, p.listed = true, layers, layers and true or nil
     if E.add(p, el) then return p end
 end
 
@@ -1178,7 +1179,7 @@ function S.naughty(el, _, h)
     kid.hold = sprite(el.slingshot or "")
     kid.go({ { clip = "walk", walk_to = mx - side * 1.6 * up }, { clip = "idle", dur = 0.2, face = side } })
     local piet = person(el, pspr, side > 0 and W + 1.5 * up or -1.5 * up, -side)
-    piet.uncounted, piet.layers = true, 2
+    piet.uncounted, piet.layers, piet.listed = true, 2, true
     piet.go({ { clip = "walk", walk_to = mx + side * 0.6 * up }, { clip = "idle", dur = 0.2, face = -side } })
     for _, p in ipairs({ kid, piet }) do if E.add(p, el) then cast[#cast + 1] = p end end
     if #cast < 2 then for _, p in ipairs(cast) do p.dead = true end return nil end
@@ -1211,6 +1212,129 @@ function S.naughty(el, _, h)
         return true, -10000, -10000, 0, false
     end
     a.leave = function() piet.dead, kid.dead = true, true end
+    return a
+end
+
+-- ── Sunday 12-06: the departure (René 2026-12-03) ───────────────────────────
+-- The empty steamboat sails in and moors; the crowd on the quay. Pieten carry sacks aboard, one naughty
+-- kid in each (the sack wriggles); now and then one wriggles free and runs off, its Piet after it, back a
+-- little later with the sack wriggling again. Then Sint walks up, waves to the crowd and goes aboard;
+-- someone on the quay calls the Waterlinie joke (in the visitor's language); the boat, everyone on deck,
+-- toots silently (smoke) and sails off; the crowd waves it out and walks off.
+local function say_always(p, dur)
+    local l = E.always_line and E.always_line()
+    if l and p and not p.dead then p.line, p.talking, p.say_t, p.say_end = l, true, now(), now() + (dur or 4) end
+end
+
+function S.vertrek(el, boat, h)
+    local W, H = E.W(), E.H()
+    if not boat or E.free_ids() < 14 then return nil end
+    local ub = unit(boat)
+    local a = { el = el, spr = boat, tc = 0, unique = true, sint = "vertrek" }
+    local dir = math.random() < 0.5 and 1 or -1
+    a.dir = dir
+    local half = 0.5 * BOAT_W * ub
+    a.x = dir > 0 and -half - 0.1 * W or W + half + 0.1 * W
+    local mark = dir > 0 and math.max(half + 0.03 * W, 0.4 * W) or math.min(W - half - 0.03 * W, 0.6 * W)
+    local ground = H + 1.1 * ub
+    local v = walk_v(boat)
+    local quay_x = mark + dir * (half + 0.4 * ub)          -- the quay starts past the bow
+    local far = dir > 0 and W or 0
+    local n = math.random(range(el.crowd_n, 3))
+    local xs = {}
+    for i = 1, n do xs[i] = quay_x + (far - quay_x) * (0.45 + 0.5 * (i - 0.5) / n) + rnd(-0.03, 0.03) * W end
+    local folk = crowd(el, dir, xs, -dir)
+    local clip, ph, pt = "walk", "in", 0
+    local ev = {}
+    local function at(t, fn) ev[#ev + 1] = { at = t, fn = fn } end
+    local cast = {}
+    local sack = sprite(el.sack or "")
+    local gang = quay_x - dir * 0.2 * ub                      -- where they step aboard
+    local function edge(u) return dir > 0 and W + 2 * u or -2 * u end   -- the far side (the town)
+
+    -- a Piet with a sack: from the town to the boat, aboard; maybe the kid gets out and runs
+    local function piet_with_sack(i)
+        local names = el.piets or {}
+        local p = new_cast(el, names[(i % math.max(1, #names)) + 1] or "piet_bs", edge(0.1 * W), H, -dir, 2)
+        if not p then return end
+        local u = unit(p.spr)
+        p.carry, p.wriggle = sack, true
+        cast[#cast + 1] = p
+        local escape = math.random() < (el.escape_chance or 0.3) and sprite(pick(el.kids or { "" })) ~= nil
+        if escape then
+            local stop = gang + dir * rnd(0.25, 0.45) * W
+            p.go({ { clip = "walk", walk_to = stop, on_end = function()
+                -- the sack goes limp, a kid tumbles out behind him and runs back to town; he runs after
+                p.carry = nil
+                local k = new_cast(el, pick(el.kids), p.x + dir * 0.4 * u, H, dir)
+                if k then
+                    local ku = unit(k.spr)
+                    k.v = k.v * 1.8
+                    k.go({ { clip = "idle", dur = 0.4 }, { clip = k.spr.clips.skip and "skip" or "walk", walk_to = edge(ku), on_end = function() k.dead = true end } })
+                end
+                p.go({ { clip = "turn_front" }, { clip = "idle", dur = 0.6 }, { clip = "turn_side", face = dir },
+                       { clip = p.spr.clips.run and "run" or "walk", walk_to = edge(u), v = p.v * 2.2, on_end = function()
+                           -- caught: back in, the sack wriggling again, and aboard
+                           p.carry = sack
+                           p.go({ { clip = "walk", walk_to = gang, v = p.v * 1.1 }, { clip = "idle", dur = 0.3, on_end = function() p.dead = true end } })
+                       end } })
+            end } })
+        else
+            p.go({ { clip = "walk", walk_to = gang }, { clip = "idle", dur = 0.3, on_end = function() p.dead = true end } })
+        end
+    end
+
+    local sint_p
+    function a.update(dt, t)
+        hush(a)
+        pt = pt + dt
+        if ph == "in" then                                   -- sails in, empty, and moors
+            clip = "walk"
+            local d = mark - a.x
+            local sp = v * math.max(0.25, math.min(1, math.abs(d) / (2.5 * ub)))
+            if math.abs(d) <= sp * dt then
+                a.x = mark
+                ph, pt, clip = "moored", 0, "idle"
+                local k = math.random(range(el.sacks, 3))
+                for i = 1, k do at(1 + (i - 1) * rnd(4, 7), function() piet_with_sack(i) end) end
+                at(3 + k * 6, function()
+                    sint_p = new_cast(el, el.sint or "sint_s", edge(0.1 * W), H, -dir)
+                    if sint_p then
+                        local su = unit(sint_p.spr)
+                        local face_crowd = quay_x + dir * 0.35 * W
+                        sint_p.go({ { clip = "walk", walk_to = gang + dir * 0.8 * su },
+                                    { clip = "turn_front" }, { clip = "wave" }, { clip = "wave" }, { clip = "nod" },
+                                    { clip = "turn_side", face = -dir },
+                                    { clip = "walk", walk_to = gang, on_end = function() sint_p.dead = true end } })
+                        cast[#cast + 1] = sint_p
+                    end
+                    cheer(folk, true)
+                end)
+            else
+                a.x = a.x + dir * sp * dt
+            end
+        elseif ph == "moored" then
+            for i = #ev, 1, -1 do local e = ev[i]; if pt >= e.at then table.remove(ev, i); e.fn() end end
+            local aboard = #ev == 0
+            for _, p in ipairs(cast) do if not p.dead then aboard = false end end
+            if aboard and sint_p then
+                ph, pt = "off", 0
+                local full = sprite(el.boat_full or "boat_full")
+                if full then a.spr = full end
+                say_always(folk[math.random(math.max(1, #folk))], 4.5)
+            elseif pt > 150 then ph, pt = "off", 0 end
+        elseif ph == "off" then                              -- everyone on deck: waves, then off it goes
+            clip = pt < 3 and "wave" or "walk"
+            if pt >= 3 then a.x = a.x + dir * v * math.min(1, (pt - 3) / 2) * dt end
+            if pt > 6 and not a.bye then a.bye = true; cheer(folk, false); crowd_off(folk, dir) end
+            if (dir > 0 and a.x - half > W + 0.05 * W) or (dir < 0 and a.x + half < -0.05 * W) then return false end
+        end
+        local fr = clip_frame(a.spr, a.spr.clips[clip] and clip or "idle", t)
+        local l = layer(a.spr, fr, dir < 0, a.x, ground)
+        a.cx = a.x
+        return true, l.x, l.y, l.frame, l.variant
+    end
+    a.leave = function() ph, pt = "off", 3 end
     return a
 end
 
@@ -1252,6 +1376,8 @@ function S.install(api)
     E.spawn.meet = S.meet
     E.spawn.shoenight = S.shoenight
     E.spawn.naughty = S.naughty
+    E.spawn.vertrek = S.vertrek
+    mp.add_forced_key_binding("Ctrl+F8", "sint-vertrek", function() force("vertrek") end)
     mp.add_forced_key_binding("Ctrl+F9", "sint-shoenight", function() force("shoenight") end)
     mp.add_forced_key_binding("Alt+F9", "sint-naughty", function() force("naughty") end)
     if E.set_hook then E.set_hook("toss", toss) end

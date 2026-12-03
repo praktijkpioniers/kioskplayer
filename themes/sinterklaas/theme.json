@@ -281,6 +281,10 @@
   "sack_s": {
    "file": "presents_b.png",
    "height": 0.07
+  },
+  "sack_ss": {
+   "file": "presents_b.png",
+   "height": 0.04
   }
  },
  "elements": [
@@ -597,7 +601,8 @@
     "walker"
    ],
    "not_events": [
-    "sinterklaas-intocht"
+    "sinterklaas-intocht",
+    "sinterklaas-vertrek"
    ],
    "say_always": 0.15
   },
@@ -641,7 +646,8 @@
     "walker"
    ],
    "not_events": [
-    "sinterklaas-intocht"
+    "sinterklaas-intocht",
+    "sinterklaas-vertrek"
    ],
    "say_always": 0.15
   },
@@ -859,7 +865,8 @@
     "walk"
    ],
    "not_events": [
-    "sinterklaas-intocht"
+    "sinterklaas-intocht",
+    "sinterklaas-vertrek"
    ],
    "_doc": "kids meet Sint: they sing, he nods and waves; sometimes a present for one (René 2026-12-03)",
    "sints": [
@@ -1046,6 +1053,64 @@
    ],
    "not_events": [
     "sinterklaas-intocht"
+   ]
+  },
+  {
+   "_doc": "Sunday 12-06: the departure - sacks with naughty kids aboard (one may escape), Sint waves and boards, the boat sails off (René 2026-12-03)",
+   "type": "vertrek",
+   "events": [
+    "sinterklaas-vertrek"
+   ],
+   "sprite": "boat_empty",
+   "boat_full": "boat_full",
+   "min": 1,
+   "every": [
+    240,
+    420
+   ],
+   "delay": [
+    10,
+    30
+   ],
+   "max_active": 1,
+   "video_min": 6,
+   "crowd": [
+    "kid_s0",
+    "kid_s2",
+    "kid_s4",
+    "kid_s7",
+    "kid_s9",
+    "kid_s12",
+    "juf_s",
+    "meester_s"
+   ],
+   "crowd_n": [
+    3,
+    5
+   ],
+   "piets": [
+    "piet_bs",
+    "piet_cs"
+   ],
+   "kids": [
+    "kid_s0",
+    "kid_s4",
+    "kid_s9"
+   ],
+   "sint": "sint_s",
+   "sack": "sack_ss",
+   "sacks": [
+    2,
+    4
+   ],
+   "escape_chance": 0.35,
+   "say": true,
+   "say_y": 0.3,
+   "group": [
+    "sint",
+    "piet",
+    "walker",
+    "scenes"
    ]
   }
  ],

@@ -6833,6 +6833,7 @@ local function tick()
         local ok, alive, x, y, frame, mirror = pcall(a.update, dt, t)
         if a.gone then ok, alive = true, false end      -- (taken over by a scene, see recruit)
         if ok and alive and a.ids and type(x) ~= "table" then ok, alive = false, "no layers" end
+        if ok and alive and not a.ids and type(x) == "table" then ok, alive = false, "layers but one overlay id (set a.layers before adding it)" end
         if not ok then          -- (one broken actor must not take the whole theme down with it)
             msg.error(string.format("%s dropped: %s", tostring(a.el and a.el.type), tostring(alive)))
             alive = false

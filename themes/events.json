@@ -79,6 +79,12 @@
       "date": "12-05"
     },
     {
+      "id": "sinterklaas-vertrek",
+      "date": "12-06",
+      "prime_level": 6,
+      "_note": "the day after pakjesavond: Sint leaves on the steamboat (René 2026-12-03); the regular Sint stays away that day"
+    },
+    {
       "id": "christmas",
       "type": "christmas",
       "theme": "christmas",
