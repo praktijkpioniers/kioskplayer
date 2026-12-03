@@ -6838,7 +6838,7 @@ local function tick()
             msg.error(string.format("%s dropped: %s", tostring(a.el and a.el.type), tostring(alive)))
             alive = false
         end
-        if ok and alive and type(x) == "number" and a.spr and M.planner and M.planner.hold then  -- nobody stays forever: a minute off screen is gone (planner.hold themes)
+        if ok and alive and type(x) == "number" and a.spr and not a.director and M.planner and M.planner.hold then  -- nobody stays forever: a minute off screen is gone (planner.hold themes)
             if x + (a.spr.w or 0) < 0 or x > W then
                 a.off_t = a.off_t or now
                 if now - a.off_t > 60 then

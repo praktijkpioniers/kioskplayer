@@ -156,11 +156,13 @@ S.lay_nut = lay_nut
 
 -- the engine's performer (a Piet) throws: a handful out of his hand, landing in front of him and to the side
 local function toss(el, x, y, dir)
-    local spr = sprite(el.toss)
-    if not spr then return end
+    local nut = sprite(el.toss)
+    if not nut then return end
     local W = E.W()
     for k = 1, math.random(3, (el.toss_n or 6)) do
         local tx = math.max(0.02 * W, math.min(0.98 * W, x + (math.random() < 0.7 and dir or -dir) * rnd(0.03, 0.2) * W))
+        -- now and then candy among the pepernoten (René's gag 4)
+        local spr = (el.toss_candy and math.random() < (el.candy_chance or 0.2)) and sprite(pick(el.toss_candy)) or nut
         mp.add_timeout(0.05 * k, function()
             fly(spr, x, y, tx, E.H() - spr.h / 2, rnd(0.6, 1.0), function() lay_nut(spr, tx, el) end)
         end)
@@ -198,6 +200,10 @@ local function person(el, spr, x, dir, ground)
             local u, c = unit(a.spr), a.carry
             local wr = a.wriggle and (math.sin(t * 9) * 0.06 + math.max(0, math.sin(t * 2.3)) * math.sin(t * 23) * 0.05) * u or 0
             local cx = a.x - a.dir * 0.35 * u + wr
+            if a.carry_front then    -- in his arms, in front of him (a crate, a pile of presents)
+                local bob = math.abs(math.sin(t * 6)) * 0.03 * u
+                return true, { l, { spr = c, frame = 0, variant = false, x = a.x + a.dir * 0.25 * u - c.w / 2, y = y - 0.75 * u - c.h - bob } }
+            end
             return true, { { spr = c, frame = 0, variant = a.dir < 0, x = cx - c.w / 2, y = y - 1.45 * u - c.h * 0.55 - math.abs(wr) }, l }
         end
         if a.listed then return true, { l } end     -- (added with layers for a carried sack: always a list)
@@ -882,7 +888,7 @@ function S.meet(el, _, h)
     local side = math.random() < 0.5 and 1 or -1          -- the kid(s) come from this side's far edge
     local mx = E.free_x(0.3 * W, 0.7 * W)
     local cast, kidlist, other = {}, {}, nil
-    local a = { el = el, spr = ks or kids[1], sint = "meet" }
+    local a = { el = el, spr = ks or kids[1], sint = "meet", director = true }
     local function enter(p) if E.add(p, el) then cast[#cast + 1] = p; return p end end
     local function off(p, d)
         if p.dead then return end
@@ -1041,7 +1047,7 @@ function S.shoenight(el, _, h)
     local carrot = math.random() < (el.carrot_chance or 0.7)
     local sling = naughty and thing(el.slingshot) or nil
     local mine, cast = {}, {}
-    local a = { el = el, spr = ks, sint = "shoenight" }
+    local a = { el = el, spr = ks, sint = "shoenight", director = true }
     mine[a] = true
     local function enter(p) if E.add(p, el) then cast[#cast + 1] = p; mine[p] = true; return p end end
     local function edge(d, u) return d > 0 and W + 2 * u or -2 * u end
@@ -1050,7 +1056,7 @@ function S.shoenight(el, _, h)
     local shoe = { el = { type = "sint_shoe", hz = 4, video_min = el.video_min or 0 }, uncounted = true, layers = 2 }
     shoe.spr = carrot and pick(shoes) or (thing(el.shoes_plain) or pick(shoes))
     function shoe.update()
-        if shoe.dead then return false end
+        if shoe.dead or now() - (a.seen or now()) > 5 then return false end   -- (its scene is gone)
         local sp = shoe.spr
         local L = { { spr = sp, frame = 0, variant = side < 0, x = sx - sp.w / 2, y = H - sp.h } }
         if shoe.item then
@@ -1136,6 +1142,7 @@ function S.shoenight(el, _, h)
 
     function a.update(dt)
         pt = pt + dt
+        a.seen = now()
         if shoe.dead and ph ~= "back" and ph ~= "kid" then return false end      -- (cleared away)
         if ph == "kid" or ph == "horse" or ph == "piet" then
             local who = ph == "kid" and kid or visitor
@@ -1174,7 +1181,7 @@ function S.naughty(el, _, h)
     local ks, pspr = pick(kids), pick(ps)
     local uk, up = unit(ks), unit(pspr)
     local cast = {}
-    local a = { el = el, spr = ks, sint = "naughty" }
+    local a = { el = el, spr = ks, sint = "naughty", director = true }
     local kid = kid_person(el, ks, side > 0 and -1.5 * uk or W + 1.5 * uk, side)
     kid.hold = sprite(el.slingshot or "")
     kid.go({ { clip = "walk", walk_to = mx - side * 1.6 * up }, { clip = "idle", dur = 0.2, face = side } })
@@ -1338,6 +1345,73 @@ function S.vertrek(el, boat, h)
     return a
 end
 
+-- ── an ordinary day: the steamboat comes in with goods (René's gag 13) ─────────────
+-- It moors; Pieten come ashore one after another with a crate of oranges or a pile of presents on their
+-- back and carry it off into town; the last one waves, the boat sails on. No Sint (he's busy elsewhere).
+function S.levering(el, boat, h)
+    local W, H = E.W(), E.H()
+    if not boat or E.free_ids() < 10 then return nil end
+    local ub = unit(boat)
+    local a = { el = el, spr = boat, tc = 0, unique = true, sint = "levering" }
+    local dir = math.random() < 0.5 and 1 or -1
+    a.dir = dir
+    local half = 0.5 * BOAT_W * ub
+    a.x = dir > 0 and -half - 0.1 * W or W + half + 0.1 * W
+    local mark = dir > 0 and math.max(half + 0.03 * W, 0.4 * W) or math.min(W - half - 0.03 * W, 0.6 * W)
+    local ground = H + 1.1 * ub
+    local v = walk_v(boat)
+    local gang = mark + dir * (half + 0.2 * ub)
+    local function edge(u) return dir > 0 and W + 2 * u or -2 * u end
+    local clip, ph, pt = "walk", "in", 0
+    local ev, cast = {}, {}
+    local function at(t, fn) ev[#ev + 1] = { at = t, fn = fn } end
+    local loads = el.loads or {}
+    local function porter(i, last)
+        local names = el.piets or {}
+        local p = new_cast(el, names[math.random(math.max(1, #names))] or "piet_bs", gang, H, dir, 2)
+        if not p then return end
+        local u = unit(p.spr)
+        p.carry, p.carry_front = sprite(pick(loads)), true
+        cast[#cast + 1] = p
+        local steps = { { clip = "walk", walk_to = gang + dir * rnd(0.1, 0.25) * W } }
+        if last then steps[#steps + 1] = { clip = "turn_side", face = -dir }; steps[#steps + 1] = { clip = "wave" }; steps[#steps + 1] = { clip = "turn_side", face = dir } end
+        if math.random() < (el.stumble or 0.2) then             -- staggers under the load a moment
+            steps[#steps + 1] = { clip = "hop" }; steps[#steps + 1] = { clip = "idle", dur = 0.5 }
+        end
+        steps[#steps + 1] = { clip = "walk", walk_to = edge(u), on_end = function() p.dead = true end }
+        p.go(steps)
+    end
+    function a.update(dt, t)
+        hush(a)
+        pt = pt + dt
+        if ph == "in" then
+            clip = "walk"
+            local d = mark - a.x
+            local sp = v * math.max(0.25, math.min(1, math.abs(d) / (2.5 * ub)))
+            if math.abs(d) <= sp * dt then
+                a.x, ph, pt, clip = mark, "moored", 0, "idle"
+                local k = math.random(range(el.porters, 3))
+                for i = 1, k do at(1 + (i - 1) * rnd(2.5, 5), function() porter(i, i == k) end) end
+            else a.x = a.x + dir * sp * dt end
+        elseif ph == "moored" then
+            for i = #ev, 1, -1 do local e = ev[i]; if pt >= e.at then table.remove(ev, i); e.fn() end end
+            local done = #ev == 0
+            for _, p in ipairs(cast) do if not p.dead and (p.x - gang) * dir < 0.08 * W then done = false end end
+            if (done and pt > 4) or pt > 90 then ph, pt = "off", 0 end
+        else
+            clip = "walk"
+            a.x = a.x + dir * v * math.min(1, pt / 2) * dt
+            if (dir > 0 and a.x - half > W + 0.05 * W) or (dir < 0 and a.x + half < -0.05 * W) then return false end
+        end
+        local fr = clip_frame(a.spr, a.spr.clips[clip] and clip or "idle", t)
+        local l = layer(a.spr, fr, dir < 0, a.x, ground)
+        a.cx = a.x
+        return true, l.x, l.y, l.frame, l.variant
+    end
+    a.leave = function() ph, pt = "off", 0 end
+    return a
+end
+
 function S.intocht(el, spr, h)
     local stage = (h and h.stage) or S.force_stage or "harbour"
     S.force_stage = nil
@@ -1377,6 +1451,8 @@ function S.install(api)
     E.spawn.shoenight = S.shoenight
     E.spawn.naughty = S.naughty
     E.spawn.vertrek = S.vertrek
+    E.spawn.levering = S.levering
+    mp.add_forced_key_binding("Alt+F8", "sint-levering", function() force("levering") end)
     mp.add_forced_key_binding("Ctrl+F8", "sint-vertrek", function() force("vertrek") end)
     mp.add_forced_key_binding("Ctrl+F9", "sint-shoenight", function() force("shoenight") end)
     mp.add_forced_key_binding("Alt+F9", "sint-naughty", function() force("naughty") end)

@@ -285,6 +285,18 @@
   "sack_ss": {
    "file": "presents_b.png",
    "height": 0.04
+  },
+  "choco_tiny": {
+   "file": "chocoletter.png",
+   "height": 0.022
+  },
+  "load_presents": {
+   "file": "presents_b.png",
+   "height": 0.09
+  },
+  "load_presents2": {
+   "file": "presents.png",
+   "height": 0.09
   }
  },
  "elements": [
@@ -498,7 +510,11 @@
    "toss": "pepernoot",
    "toss_n": 6,
    "max_lying": 10,
-   "stay_chance": 0.3
+   "stay_chance": 0.3,
+   "toss_candy": [
+    "choco_tiny"
+   ],
+   "candy_chance": 0.2
   },
   {
    "type": "performer",
@@ -558,7 +574,11 @@
    "toss": "pepernoot",
    "toss_n": 6,
    "max_lying": 10,
-   "stay_chance": 0.3
+   "stay_chance": 0.3,
+   "toss_candy": [
+    "choco_tiny"
+   ],
+   "candy_chance": 0.2
   },
   {
    "_doc": "Sint walks in with his crozier, turns to us, waves or nods, walks on",
@@ -1111,6 +1131,46 @@
     "piet",
     "walker",
     "scenes"
+   ]
+  },
+  {
+   "_doc": "ordinary day: the steamboat brings goods, Pieten carry crates of oranges / presents into town, no Sint (René gag 13)",
+   "type": "levering",
+   "sprite": "boat_empty",
+   "piets": [
+    "piet3d",
+    "piet_b3d",
+    "piet_c3d",
+    "piet_d3d",
+    "piet_e3d",
+    "piet_f3d",
+    "piet_g3d"
+   ],
+   "loads": [
+    "load_presents",
+    "load_presents2"
+   ],
+   "porters": [
+    2,
+    4
+   ],
+   "stumble": 0.2,
+   "min": 3,
+   "full": 8,
+   "every": [
+    900,
+    1800
+   ],
+   "max_active": 1,
+   "video_min": 7,
+   "group": [
+    "piet",
+    "walker",
+    "scenes"
+   ],
+   "not_events": [
+    "sinterklaas-intocht",
+    "sinterklaas-vertrek"
    ]
   }
  ],
