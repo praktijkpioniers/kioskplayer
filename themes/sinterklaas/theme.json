@@ -165,6 +165,94 @@
   "piet_monteur_s": {
    "anim": "anim/piet_monteur",
    "unit": 0.06
+  },
+  "kid_m00": {
+   "anim": "../stmaarten/anim/kid_00",
+   "unit": 0.08
+  },
+  "kid_m01": {
+   "anim": "../stmaarten/anim/kid_01",
+   "unit": 0.08
+  },
+  "kid_m02": {
+   "anim": "../stmaarten/anim/kid_02",
+   "unit": 0.08
+  },
+  "kid_m03": {
+   "anim": "../stmaarten/anim/kid_03",
+   "unit": 0.08
+  },
+  "kid_m04": {
+   "anim": "../stmaarten/anim/kid_04",
+   "unit": 0.08
+  },
+  "kid_m05": {
+   "anim": "../stmaarten/anim/kid_05",
+   "unit": 0.08
+  },
+  "kid_m06": {
+   "anim": "../stmaarten/anim/kid_06",
+   "unit": 0.08
+  },
+  "kid_m07": {
+   "anim": "../stmaarten/anim/kid_07",
+   "unit": 0.08
+  },
+  "kid_m08": {
+   "anim": "../stmaarten/anim/kid_08",
+   "unit": 0.08
+  },
+  "kid_m09": {
+   "anim": "../stmaarten/anim/kid_09",
+   "unit": 0.08
+  },
+  "kid_m10": {
+   "anim": "../stmaarten/anim/kid_10",
+   "unit": 0.08
+  },
+  "kid_m11": {
+   "anim": "../stmaarten/anim/kid_11",
+   "unit": 0.08
+  },
+  "kid_m12": {
+   "anim": "../stmaarten/anim/kid_12",
+   "unit": 0.08
+  },
+  "kid_m13": {
+   "anim": "../stmaarten/anim/kid_13",
+   "unit": 0.08
+  },
+  "note_0": {
+   "file": "../stmaarten/prop/note_0.png",
+   "height": 0.035
+  },
+  "note_1": {
+   "file": "../stmaarten/prop/note_1.png",
+   "height": 0.035
+  },
+  "note_2": {
+   "file": "../stmaarten/prop/note_2.png",
+   "height": 0.035
+  },
+  "note_3": {
+   "file": "../stmaarten/prop/note_3.png",
+   "height": 0.035
+  },
+  "gift_s": {
+   "file": "presents_b.png",
+   "height": 0.055
+  },
+  "candy_s": {
+   "frames": [
+    "pepernoot_0.png",
+    "pepernoot_1.png",
+    "pepernoot_2.png"
+   ],
+   "height": 0.022
+  },
+  "surprise_s": {
+   "file": "chocoletter.png",
+   "height": 0.06
   }
  },
  "elements": [
@@ -679,6 +767,171 @@
    "not_events": [
     "sinterklaas-intocht"
    ]
+  },
+  {
+   "type": "meet",
+   "kids": [
+    "kid_m00",
+    "kid_m01",
+    "kid_m02",
+    "kid_m03",
+    "kid_m04",
+    "kid_m05",
+    "kid_m06",
+    "kid_m07",
+    "kid_m08",
+    "kid_m09",
+    "kid_m10",
+    "kid_m11",
+    "kid_m12",
+    "kid_m13"
+   ],
+   "notes": [
+    "note_0",
+    "note_1",
+    "note_2",
+    "note_3"
+   ],
+   "sprite": "kid_m00",
+   "room_unique": false,
+   "max_active": 1,
+   "enter": [
+    "walk"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
+   ],
+   "_doc": "a kid meets a Piet: he throws candy, it catches one and cheers (René 2026-12-03)",
+   "piets": [
+    "piet3d",
+    "piet_b3d",
+    "piet_c3d",
+    "piet_d3d"
+   ],
+   "candy": [
+    "candy_s"
+   ],
+   "candy_held": [
+    "candy_s"
+   ],
+   "min": 1,
+   "full": 8,
+   "every": [
+    150,
+    360
+   ],
+   "video_min": 7,
+   "group": [
+    "piet",
+    "walker"
+   ],
+   "with": "piet"
+  },
+  {
+   "type": "meet",
+   "kids": [
+    "kid_m00",
+    "kid_m01",
+    "kid_m02",
+    "kid_m03",
+    "kid_m04",
+    "kid_m05",
+    "kid_m06",
+    "kid_m07",
+    "kid_m08",
+    "kid_m09",
+    "kid_m10",
+    "kid_m11",
+    "kid_m12",
+    "kid_m13"
+   ],
+   "notes": [
+    "note_0",
+    "note_1",
+    "note_2",
+    "note_3"
+   ],
+   "sprite": "kid_m00",
+   "room_unique": false,
+   "max_active": 1,
+   "enter": [
+    "walk"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
+   ],
+   "_doc": "kids meet Sint: they sing, he nods and waves; sometimes a present for one (René 2026-12-03)",
+   "sints": [
+    "sint3d"
+   ],
+   "gifts": [
+    "gift_s"
+   ],
+   "gift_chance": 0.5,
+   "max_kids": 3,
+   "speed": 0.9,
+   "min": 3,
+   "full": 8,
+   "every": [
+    500,
+    1000
+   ],
+   "video_min": 8,
+   "group": [
+    "sint",
+    "walker"
+   ],
+   "with": "sint"
+  },
+  {
+   "type": "meet",
+   "kids": [
+    "kid_m00",
+    "kid_m01",
+    "kid_m02",
+    "kid_m03",
+    "kid_m04",
+    "kid_m05",
+    "kid_m06",
+    "kid_m07",
+    "kid_m08",
+    "kid_m09",
+    "kid_m10",
+    "kid_m11",
+    "kid_m12",
+    "kid_m13"
+   ],
+   "notes": [
+    "note_0",
+    "note_1",
+    "note_2",
+    "note_3"
+   ],
+   "sprite": "kid_m00",
+   "room_unique": false,
+   "max_active": 1,
+   "enter": [
+    "walk"
+   ],
+   "not_events": [
+    "sinterklaas-intocht"
+   ],
+   "_doc": "two kids swap a surprise (a crafted present), a poem scroll pops out (René 2026-12-03)",
+   "surprises": [
+    "surprise_s"
+   ],
+   "poems": [],
+   "min": 2,
+   "full": 8,
+   "every": [
+    300,
+    700
+   ],
+   "video_min": 7,
+   "group": [
+    "walker"
+   ],
+   "with": "kid"
   }
  ],
  "shouts": [

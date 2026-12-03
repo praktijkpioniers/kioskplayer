@@ -110,3 +110,19 @@ child throws it candy**.
 5. Some pepernoten stay lying.
 6. Fietspiet: a Piet on a bicycle comes by and gets a flat tyre from a pepernoot.
 7. Saturday 12-05 (pakjesavond): all day, the full theme. Sunday 12-06: Sint leaves on the steamboat.
+8. Interactions (any kid, any Piet/Sint): Piet meets kid -> throws candy; kid meets Sint -> the kid(s) sing;
+   kid meets walking Sint -> sometimes a present, a happy kid; kid meets kid -> they swap a "surprise"
+   (a crafted present with a rolled poem; no balloon).
+9. A steamboat arrives (on ordinary days too); Pieten carry crates of oranges or presents off it.
+10. Sunday 12-06, the departure: first Pieten carry sacks to the boat, one naughty kid in each. Naughty is
+    shown, never said: the sack wriggles, the head pops out with a cheeky grin and tongue out, a slingshot
+    sticking up; now and then one wriggles free and runs, its Piet after it. Then Sint boards and the boat
+    sails off.
+11. **Pieten: varied skin tones** (light, olive, brown, dark, East Asian - recognizable through skin tone and hair,
+    never through caricature), mixed with the four outfits. Multicultural, quietly: no Piet type tied to one look.
+
+Art job a37ab1f20e6d (homeai, 2026-12-03): carrot, candy, candy_one, fireplace, orange_crate, orange, surprise,
+surprise_b, bicycle, poem. Earlier jobs (not yet picked): gift_a/b/c, toys, sack, chimney, paper_scraps, throne, books.
+12. Any kid may pick up a pepernoot lying on the ground (~10% per pepernoot it passes).
+
+Later (René, en passant): new calendar events for midwinter, midsummer and the equinoxes.

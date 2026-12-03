@@ -757,6 +757,199 @@ local function visit(el, stage, h)
     return a
 end
 
+-- ── meetings (René 2026-12-03): a kid meets a Piet (he throws candy), Sint (the kids sing; sometimes he
+-- gives a present), or another kid (they swap a surprise, a poem scroll pops up). No balloons: all shown.
+-- One scene per element (theme.json "meet", with = piet | sint | kid); the director is an invisible actor
+-- that holds the element's groups (one Sint in the room) while its cast is on.
+
+-- which clip frame fr belongs to (for the tracked hand)
+local function clip_of(spr, fr, names)
+    for _, n in ipairs(names) do
+        local c = spr.clips[n]
+        if c and fr >= c.start and fr < c.start + c.count then return c end
+    end
+end
+
+-- a kid in a meeting: a person that can hold a thing in its tracked left hand, and sing (notes rise)
+local function kid_person(el, spr, x, dir)
+    local p = person(el, spr, x, dir)
+    p.uncounted, p.layers, p.ph = true, 3, rnd(0, 6.28)
+    local notes = {}
+    for _, n in ipairs(el.notes or {}) do if sprite(n) then notes[#notes + 1] = sprite(n) end end
+    p.note = #notes > 0 and pick(notes) or nil
+    local base = p.update
+    function p.update(dt, t)
+        local s = p.steps[1]
+        local ok, lx, ly, fr, var = base(dt, t)
+        if not ok then return false end
+        local L = { { spr = p.spr, frame = fr, variant = var, x = lx, y = ly } }
+        local u = unit(p.spr)
+        if p.hold then
+            local c = clip_of(p.spr, fr, { s and s.clip or p.idle, "cheer", p.idle, "idle", "walk", "give", "sing" })
+            local tr = c and c.track and c.track["hand.l"]
+            local q = tr and tr[fr - c.start + 1]
+            if q then
+                local hx = var and (p.x - q[1]) or (p.x + q[1])
+                L[2] = { spr = p.hold, frame = 0, variant = var, x = hx - p.hold.w / 2, y = p.ground + q[2] - p.hold.h * 0.6 }
+            end
+        end
+        if p.singing and p.note then
+            local k = (t * 0.45 + p.ph) % 1
+            if k < 0.8 then
+                L[3] = { spr = p.note, frame = 0, variant = false,
+                         x = p.x + math.sin(t * 2 + p.ph) * 0.15 * u - p.note.w / 2, y = p.ground - 2.3 * u - k * 1.2 * u }
+            end
+        end
+        p.sx, p.sy = lx, ly
+        return true, L
+    end
+    return p
+end
+
+local function sprites_of(names)
+    local list = {}
+    for _, n in ipairs(names or {}) do if sprite(n) then list[#list + 1] = sprite(n) end end
+    return list
+end
+
+function S.meet(el, _, h)
+    local W, H = E.W(), E.H()
+    local kids = sprites_of(el.kids)
+    local with = el.with or "piet"
+    if #kids == 0 or E.free_ids() < 10 then return nil end
+    local thing = function(list) local l = sprites_of(list); return #l > 0 and pick(l) or nil end
+    local side = math.random() < 0.5 and 1 or -1          -- the kid(s) come from this side's far edge
+    local mx = E.free_x(0.3 * W, 0.7 * W)
+    local cast, kidlist, other = {}, {}, nil
+    local a = { el = el, spr = ks or kids[1], sint = "meet" }
+    local function enter(p) if E.add(p, el) then cast[#cast + 1] = p; return p end end
+    local function off(p, d)
+        if p.dead then return end
+        p.cheering, p.singing = nil, nil
+        p.go({ { clip = "walk", walk_to = d > 0 and W + 2 * unit(p.spr) or -2 * unit(p.spr), on_end = function() p.dead = true end } })
+    end
+    -- the kids: one, or a few for Sint, side by side
+    local n = with == "sint" and math.random(1, el.max_kids or 3) or 1
+    local ks = pick(kids)
+    local uk = unit(ks)
+    for i = 1, n do
+        local spr = i == 1 and ks or pick(kids)
+        local stand = mx - side * (1.1 * uk + (i - 1) * 0.9 * uk)
+        local p = kid_person(el, spr, side > 0 and -uk * (1.5 + i) or W + uk * (1.5 + i), side)
+        p.go({ { clip = "walk", walk_to = stand }, { clip = "idle", dur = 0.2, face = side } })
+        if enter(p) then kidlist[#kidlist + 1] = p end
+    end
+    if #kidlist == 0 then return nil end
+    -- the other one, from the far side
+    if with == "kid" then
+        local spr = pick(kids)
+        other = kid_person(el, spr, side > 0 and W + 1.5 * unit(spr) or -1.5 * unit(spr), -side)
+        other.go({ { clip = "walk", walk_to = mx + side * 1.1 * unit(spr) }, { clip = "idle", dur = 0.2, face = -side } })
+        local sp = thing(el.surprises)
+        kidlist[1].hold, other.hold = sp, thing(el.surprises) or sp
+    else
+        local spr = thing(with == "sint" and el.sints or el.piets)
+        if not spr then return nil end
+        other = person(el, spr, side > 0 and W + 1.5 * unit(spr) or -1.5 * unit(spr), -side)
+        other.uncounted = true
+        if with == "sint" then other.v = other.v * (el.speed or 0.9) end
+        other.go({ { clip = "walk", walk_to = mx + side * 1.3 * unit(spr) }, { clip = "idle", dur = 0.2, face = -side } })
+    end
+    if not enter(other) then return nil end
+
+    local ph, pt, ev = "come", 0, {}
+    local function at(t, fn) ev[#ev + 1] = { at = t, fn = fn } end
+    local function arrived()
+        for _, p in ipairs(cast) do if p.steps[1] then return false end end
+        return true
+    end
+    local k1 = kidlist[1]
+    local function hand_y(p) return p.ground - 1.3 * unit(p.spr) end
+    local function act()
+        if with == "piet" then
+            -- the Piet throws a handful of candy to the kid; it catches one, cheers
+            other.go({ { clip = "throw" }, { clip = "idle", dur = 1.2 } })
+            local candy = thing(el.candy)
+            for i = 1, 3 do
+                at(0.6 + 0.12 * i, function()
+                    if candy then fly(candy, other.x - side * 0.4 * unit(other.spr), hand_y(other) - 0.4 * unit(other.spr),
+                                      k1.x + rnd(-0.3, 0.3) * uk, i == 1 and hand_y(k1) or H - candy.h / 2, rnd(0.6, 0.8)) end
+                end)
+            end
+            at(1.4, function() k1.hold = thing(el.candy_held) or candy; k1.go({ { clip = "cheer" }, { clip = "cheer" }, { clip = "idle", dur = 0.6 } }) end)
+            at(4.5, function() off(other, -side); off(k1, side) end)
+        elseif with == "sint" then
+            -- the kids sing for Sint; he nods along, waves; sometimes a present for the first one
+            for _, p in ipairs(kidlist) do p.singing, p.idle = true, "sing" end
+            other.go({ { clip = "idle", dur = 1.5 }, { clip = "nod" }, { clip = "idle", dur = 1.5 }, { clip = "nod" } })
+            local gift = math.random() < (el.gift_chance or 0.5) and thing(el.gifts) or nil
+            at(6, function()
+                for _, p in ipairs(kidlist) do p.singing, p.idle = false, "idle" end
+                other.go({ { clip = "wave" }, { clip = "idle", dur = 0.8 } })
+            end)
+            if gift then
+                at(7.2, function() fly(gift, other.x - side * 0.5 * unit(other.spr), hand_y(other), k1.x, hand_y(k1), 0.7,
+                                       function() k1.hold = gift end) end)
+                at(8.0, function() k1.go({ { clip = "cheer" }, { clip = "cheer" }, { clip = "skip", dur = 0.6 } }) end)
+            end
+            at(gift and 10.5 or 8.5, function()
+                for _, p in ipairs(kidlist) do if p ~= k1 then p.go({ { clip = "cheer" } }) end end
+            end)
+            at(gift and 11.5 or 9.5, function()
+                off(other, -side)
+                for _, p in ipairs(kidlist) do off(p, side) end
+            end)
+        else
+            -- two kids swap their surprises; a poem scroll pops out of one; both cheer
+            k1.go({ { clip = "give" }, { clip = "idle", dur = 0.5 } })
+            other.go({ { clip = "give" }, { clip = "idle", dur = 0.5 } })
+            at(0.7, function()
+                local s1, s2 = k1.hold, other.hold
+                k1.hold, other.hold = nil, nil
+                if s1 then fly(s1, k1.x, hand_y(k1), other.x, hand_y(other), 0.6, function() other.hold = s1 end) end
+                if s2 then fly(s2, other.x, hand_y(other), k1.x, hand_y(k1), 0.6, function() k1.hold = s2 end) end
+            end)
+            local poem = thing(el.poems)
+            at(2.0, function()
+                local p = math.random() < 0.5 and k1 or other
+                if poem then fly(poem, p.x, hand_y(p), p.x + rnd(-0.3, 0.3) * uk, hand_y(p) - 1.6 * uk, 1.6) end
+            end)
+            at(2.6, function()
+                k1.go({ { clip = "cheer" }, { clip = "cheer" } }); other.go({ { clip = "cheer" }, { clip = "idle", dur = 0.4 }, { clip = "cheer" } })
+            end)
+            at(6, function() off(k1, side); off(other, -side) end)
+        end
+    end
+    function a.update(dt)
+        pt = pt + dt
+        if ph == "come" then
+            if arrived() then ph, pt = "act", 0; act()
+            elseif pt > 40 then ph = "go" end                         -- (stuck: give up)
+        elseif ph == "act" then
+            for i = #ev, 1, -1 do
+                local e = ev[i]
+                if pt >= e.at then table.remove(ev, i); e.fn() end
+            end
+            if #ev == 0 then ph = "go" end
+        else
+            local alive = false
+            for _, p in ipairs(cast) do
+                if not p.dead then
+                    alive = true
+                    if not p.steps[1] and pt > 50 then p.dead = true end  -- (stuck)
+                end
+            end
+            if not alive then return false end
+        end
+        return true, -10000, -10000, 0, false
+    end
+    a.leave = function()
+        for _, p in ipairs(cast) do off(p, p.x < W / 2 and -1 or 1) end
+        ph = "go"
+    end
+    return a
+end
+
 function S.intocht(el, spr, h)
     local stage = (h and h.stage) or S.force_stage or "harbour"
     S.force_stage = nil
@@ -792,6 +985,14 @@ function S.install(api)
     E = api
     E.spawn.telescope = S.telescope
     E.spawn.intocht = S.intocht
+    E.spawn.meet = S.meet
+    mp.add_forced_key_binding("Ctrl+F10", "sint-meet", function()      -- the next meeting now (each kind in turn)
+        local list = {}
+        for _, el in ipairs(E.M() and E.M().elements or {}) do if el.type == "meet" and E.elements()[el] then list[#list + 1] = el end end
+        if #list == 0 then return end
+        S.meet_k = (S.meet_k or 0) % #list + 1
+        E.elements()[list[S.meet_k]].next, E.elements()[list[S.meet_k]].force = 0, true
+    end)
     mp.add_forced_key_binding("Ctrl+F11", "sint-intocht", function() force("intocht", "harbour") end)
     mp.add_forced_key_binding("Alt+F11", "sint-townhall", function() force("intocht", "townhall") end)
     mp.add_forced_key_binding("Alt+F12", "sint-shop", function() force("intocht", "shop") end)

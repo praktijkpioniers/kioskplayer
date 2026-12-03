@@ -13,6 +13,10 @@ VARIANTS = {
     "piet_b": dict(main="#1f5fbf", shade="#16438a", alt="#f08a24", hair="#17120f", skin="#a8714b", sack=True),
     "piet_c": dict(main="#2e8a3e", shade="#1f6029", alt="#e85a9a", hair="#8a3b1c", skin="#f0c7a8", sack=False),
     "piet_d": dict(main="#169c9c", shade="#0f6e6e", alt="#f2c230", hair="#5a3a22", skin="#d29a72", sack=False),
+    # more skin tones and hair (René 2026-12-03: multicultural, quietly - recognizable by skin and hair, never caricature)
+    "piet_e": dict(main="#c0392b", shade="#8e2a20", alt="#f2c230", hair="#0e0b0a", skin="#6b4430", sack=True),
+    "piet_f": dict(main="#e0a020", shade="#a87414", alt="#c0392b", hair="#0b0a0a", skin="#ecc9a4", sack=False),
+    "piet_g": dict(main="#6a3fb0", shade="#4b2c7e", alt="#2fb3a0", hair="#2b1a10", skin="#c39a6e", sack=True),
     # the Monteurpiet (the steamboat's mechanic): navy overalls, the usual roetveeg smudges (more of them
     # float off the face side-on: SOOT, unused), a big spanner in his right hand; bang = hits
     # the engine with it, fix = fiddles with it
