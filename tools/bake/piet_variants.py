@@ -16,7 +16,7 @@ VARIANTS = {
     # more skin tones and hair (René 2026-12-03: multicultural, quietly - recognizable by skin and hair, never caricature)
     "piet_e": dict(main="#c0392b", shade="#8e2a20", alt="#f2c230", hair="#0e0b0a", skin="#6b4430", sack=True),
     "piet_f": dict(main="#e0a020", shade="#a87414", alt="#c0392b", hair="#0b0a0a", skin="#ecc9a4", sack=False),
-    "piet_g": dict(main="#6a3fb0", shade="#4b2c7e", alt="#2fb3a0", hair="#2b1a10", skin="#c39a6e", sack=True),
+    "piet_g": dict(main="#c0346e", shade="#8a2450", alt="#f2c230", hair="#2b1a10", skin="#c39a6e", sack=True),
     # the Monteurpiet (the steamboat's mechanic): navy overalls, the usual roetveeg smudges (more of them
     # float off the face side-on: SOOT, unused), a big spanner in his right hand; bang = hits
     # the engine with it, fix = fiddles with it

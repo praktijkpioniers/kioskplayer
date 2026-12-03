@@ -253,6 +253,18 @@
   "surprise_s": {
    "file": "chocoletter.png",
    "height": 0.06
+  },
+  "piet_e3d": {
+   "anim": "anim/piet_e",
+   "unit": 0.115
+  },
+  "piet_f3d": {
+   "anim": "anim/piet_f",
+   "unit": 0.115
+  },
+  "piet_g3d": {
+   "anim": "anim/piet_g",
+   "unit": 0.115
   }
  },
  "elements": [
@@ -417,7 +429,10 @@
     "piet3d",
     "piet_b3d",
     "piet_c3d",
-    "piet_d3d"
+    "piet_d3d",
+    "piet_e3d",
+    "piet_f3d",
+    "piet_g3d"
    ],
    "min": 1,
    "max": 4,
@@ -467,7 +482,10 @@
     "piet3d",
     "piet_b3d",
     "piet_c3d",
-    "piet_d3d"
+    "piet_d3d",
+    "piet_e3d",
+    "piet_f3d",
+    "piet_g3d"
    ],
    "min": 5,
    "full": 8,
@@ -806,7 +824,10 @@
     "piet3d",
     "piet_b3d",
     "piet_c3d",
-    "piet_d3d"
+    "piet_d3d",
+    "piet_e3d",
+    "piet_f3d",
+    "piet_g3d"
    ],
    "candy": [
     "candy_s"
