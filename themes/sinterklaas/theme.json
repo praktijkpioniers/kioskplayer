@@ -297,6 +297,22 @@
   "load_presents2": {
    "file": "presents.png",
    "height": 0.09
+  },
+  "kid_m14": {
+   "anim": "../stmaarten/anim/kid_14",
+   "unit": 0.08
+  },
+  "kid_m15": {
+   "anim": "../stmaarten/anim/kid_15",
+   "unit": 0.08
+  },
+  "kid_m16": {
+   "anim": "../stmaarten/anim/kid_16",
+   "unit": 0.08
+  },
+  "kid_m17": {
+   "anim": "../stmaarten/anim/kid_17",
+   "unit": 0.08
   }
  },
  "elements": [
@@ -805,7 +821,11 @@
     "kid_m10",
     "kid_m11",
     "kid_m12",
-    "kid_m13"
+    "kid_m13",
+    "kid_m14",
+    "kid_m15",
+    "kid_m16",
+    "kid_m17"
    ],
    "notes": [
     "note_0",
@@ -870,7 +890,11 @@
     "kid_m10",
     "kid_m11",
     "kid_m12",
-    "kid_m13"
+    "kid_m13",
+    "kid_m14",
+    "kid_m15",
+    "kid_m16",
+    "kid_m17"
    ],
    "notes": [
     "note_0",
@@ -930,7 +954,11 @@
     "kid_m10",
     "kid_m11",
     "kid_m12",
-    "kid_m13"
+    "kid_m13",
+    "kid_m14",
+    "kid_m15",
+    "kid_m16",
+    "kid_m17"
    ],
    "notes": [
     "note_0",
@@ -982,7 +1010,11 @@
     "kid_m10",
     "kid_m11",
     "kid_m12",
-    "kid_m13"
+    "kid_m13",
+    "kid_m14",
+    "kid_m15",
+    "kid_m16",
+    "kid_m17"
    ],
    "shoes": [
     "shoe_s",
@@ -1047,7 +1079,11 @@
     "kid_m10",
     "kid_m11",
     "kid_m12",
-    "kid_m13"
+    "kid_m13",
+    "kid_m14",
+    "kid_m15",
+    "kid_m16",
+    "kid_m17"
    ],
    "piets": [
     "piet_b3d",

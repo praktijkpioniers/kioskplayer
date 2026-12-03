@@ -155,6 +155,16 @@ end
 S.lay_nut = lay_nut
 
 -- the engine's performer (a Piet) throws: a handful out of his hand, landing in front of him and to the side
+-- a kid nobody on screen is already (and not one of `used`): twins look like a glitch
+local function pick_new(list, used)
+    local busy = {}
+    for _, x in ipairs(E.actors()) do if not x.dead and x.spr then busy[x.spr] = true end end
+    for _, u in ipairs(used or {}) do busy[u] = true end
+    local free = {}
+    for _, sp in ipairs(list) do if not busy[sp] then free[#free + 1] = sp end end
+    return pick(#free > 0 and free or list)
+end
+
 local function toss(el, x, y, dir)
     local nut = sprite(el.toss)
     if not nut then return end
@@ -897,10 +907,12 @@ function S.meet(el, _, h)
     end
     -- the kids: one, or a few for Sint, side by side
     local n = with == "sint" and math.random(1, el.max_kids or 3) or 1
-    local ks = pick(kids)
+    local ks = pick_new(kids)
     local uk = unit(ks)
+    local used = { ks }
     for i = 1, n do
-        local spr = i == 1 and ks or pick(kids)
+        local spr = i == 1 and ks or pick_new(kids, used)
+        used[#used + 1] = spr
         local stand = mx - side * (1.1 * uk + (i - 1) * 0.9 * uk)
         local p = kid_person(el, spr, side > 0 and -uk * (1.5 + i) or W + uk * (1.5 + i), side)
         p.go({ { clip = "walk", walk_to = stand }, { clip = "idle", dur = 0.2, face = side } })
@@ -909,7 +921,7 @@ function S.meet(el, _, h)
     if #kidlist == 0 then return nil end
     -- the other one, from the far side
     if with == "kid" then
-        local spr = pick(kids)
+        local spr = pick_new(kids, used)
         other = kid_person(el, spr, side > 0 and W + 1.5 * unit(spr) or -1.5 * unit(spr), -side)
         other.go({ { clip = "walk", walk_to = mx + side * 1.1 * unit(spr) }, { clip = "idle", dur = 0.2, face = -side } })
         local sp = thing(el.surprises)
@@ -1039,7 +1051,7 @@ function S.shoenight(el, _, h)
     local shoes = sprites_of(el.shoes)
     if #kids == 0 or #shoes == 0 or E.free_ids() < 10 then return nil end
     local thing = function(list) local l = sprites_of(list); return #l > 0 and pick(l) or nil end
-    local ks = pick(kids)
+    local ks = pick_new(kids)
     local uk = unit(ks)
     local side = math.random() < 0.5 and 1 or -1
     local sx = E.free_x(0.15 * W, 0.85 * W)
@@ -1178,7 +1190,7 @@ function S.naughty(el, _, h)
     if #kids == 0 or #ps == 0 or not sack or E.free_ids() < 8 then return nil end
     local side = math.random() < 0.5 and 1 or -1
     local mx = E.free_x(0.3 * W, 0.7 * W)
-    local ks, pspr = pick(kids), pick(ps)
+    local ks, pspr = pick_new(kids), pick_new(ps)
     local uk, up = unit(ks), unit(pspr)
     local cast = {}
     local a = { el = el, spr = ks, sint = "naughty", director = true }

@@ -105,6 +105,25 @@ def outfits(n=N_KIDS, seed=1111):
     return out
 
 
+# more kids (René 2026-12-03: multicultural, quietly): straight black hair, other skin tones, bare heads
+# or a hat that shows the hair. Appended, so kid_00..13 stay exactly as they were.
+EXTRA = [
+    dict(face=FACES[0], body="Rogue", hat="bare", coat="#2f9a52", wool="#f2c230", wool2="#d8382f", scarf=True,
+         skin="#eccaa2", hair="#0d0b0b", legs=0.8),
+    dict(face=FACES[0], body="Mage", hat="cap", coat="#e070a8", wool="#2f5fd8", wool2="#e8e0d0", scarf=False,
+         skin="#e6bf94", hair="#120e0c", legs=0.9),
+    dict(face=FACES[0], body="Rogue", hat="bare", coat="#3a3a48", wool="#e0702a", wool2="#e8e0d0", scarf=True,
+         skin="#b07c52", hair="#0d0b0b", legs=0.95),
+    dict(face=FACES[0], body="Mage", hat="bare", coat="#f2c230", wool="#1f7f8a", wool2="#d8382f", scarf=True,
+         skin="#5e3b28", hair="#0b0908", legs=0.75),
+]
+N_ALL = N_KIDS + len(EXTRA)
+
+
+def all_outfits():
+    return outfits() + EXTRA
+
+
 def recipe(o, i):
     body = o["body"]
     face_glb, face_mesh, face_tex = o["face"]
@@ -119,6 +138,10 @@ def recipe(o, i):
     recolor[f"{body.lower()}_texture"]["0,0"] = o["skin"]
     rf = recolor.setdefault(face_tex, {})
     rf["0,0"] = o["skin"]
+    if o.get("hair"):
+        rf["1,0"] = o["hair"]
+        if body == "Rogue":
+            recolor[f"{body.lower()}_texture"]["1,0"] = o["hair"]
     if o["hat"] == "hood":      # the hood in the coat's colour
         rf.update({"1,1": o["coat"], "0,1": o["coat"], "1,2": o["coat"]})
     props = hat_props(o["hat"], o["wool"], o["wool2"])
@@ -140,7 +163,7 @@ def recipe(o, i):
 def write_recipes():
     os.makedirs(RDIR, exist_ok=True)
     names = []
-    for i, o in enumerate(outfits()):
+    for i, o in enumerate(all_outfits()):
         p = os.path.join(RDIR, f"kid_{i:02d}.json")
         with open(p, "w") as f:
             json.dump(recipe(o, i), f, indent=1)
@@ -173,7 +196,7 @@ if __name__ == "__main__":
     elif cmd == "bake":
         args = [a for a in sys.argv[2:] if not a.startswith("-j")]
         jobs = int(next((a[2:] for a in sys.argv[2:] if a.startswith("-j")), 4) or 4)
-        which = args or [f"{i:02d}" for i in range(N_KIDS)]
+        which = args or [f"{i:02d}" for i in range(N_ALL)]
         sys.exit(0 if bake(which, jobs) else 1)
     elif cmd == "sprites":
-        print(json.dumps({f"kid_{i:02d}": {"anim": f"anim/kid_{i:02d}", "unit": 0.075} for i in range(N_KIDS)}, indent=1))
+        print(json.dumps({f"kid_{i:02d}": {"anim": f"anim/kid_{i:02d}", "unit": 0.075} for i in range(N_ALL)}, indent=1))
