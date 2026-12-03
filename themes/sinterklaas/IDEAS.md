@@ -27,8 +27,8 @@ Keys: `1`..`9` set the level, `0` back to the calendar, `v` idle/video, `s` brin
 
 - 1+: a shoe with a carrot, now and then a chocolate letter (bottom corners).
 - 1-4: one Piet now and then; 3+: Sint on foot; 2+: Sint on his horse; 3+: presents in a corner.
-- 4+: a few pepernoten tumbling down; 5+: a second Piet.
-- 8: a shower of pepernoten, presents in both corners, everyone more often.
+- 4+: (no falling pepernoten - René 2026-12-03: only Pieten toss them; they lie a while, some stay, kids pick them up); 5+: a second Piet.
+- 8: presents in both corners, everyone more often.
 
 ## Rebake
 

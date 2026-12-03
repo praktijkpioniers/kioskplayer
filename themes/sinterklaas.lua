@@ -132,6 +132,41 @@ local function fly(spr, x0, y0, x1, y1, dur, done, el)
     E.add(a, el)
 end
 
+-- ── pepernoten on the ground (René 2026-12-03: only Pieten toss them, no rain) ──────────────
+-- A Piet's throw scatters a few; most lie a little while, some stay a long time (a few per screen at
+-- most). A kid walking past may pick one up (kid_person: pick_chance per pepernoot it passes).
+S.nuts = {}
+local NUT_EL = { type = "sint_nut", hz = 4, video_min = 0 }
+local function lay_nut(spr, x, el)
+    local live = {}
+    for _, n in ipairs(S.nuts) do if not n.dead then live[#live + 1] = n end end
+    S.nuts = live
+    if not spr or #live >= ((el and el.max_lying) or 10) or E.free_ids() < 6 then return end
+    local n = { el = NUT_EL, spr = spr, uncounted = true, x = x, nut = true }
+    n.fr = math.random(0, math.max(0, (spr.frames or 1) - 1))
+    local stay = math.random() < ((el and el.stay_chance) or 0.3)
+    n.until_t = now() + (stay and rnd(300, 900) or rnd(10, 30))
+    function n.update()
+        if n.dead or now() > n.until_t then n.dead = true; return false end
+        return true, n.x - spr.w / 2, E.H() - spr.h * 0.9, n.fr, false
+    end
+    if E.add(n, NUT_EL) then S.nuts[#S.nuts + 1] = n end
+end
+S.lay_nut = lay_nut
+
+-- the engine's performer (a Piet) throws: a handful out of his hand, landing in front of him and to the side
+local function toss(el, x, y, dir)
+    local spr = sprite(el.toss)
+    if not spr then return end
+    local W = E.W()
+    for k = 1, math.random(3, (el.toss_n or 6)) do
+        local tx = math.max(0.02 * W, math.min(0.98 * W, x + (math.random() < 0.7 and dir or -dir) * rnd(0.03, 0.2) * W))
+        mp.add_timeout(0.05 * k, function()
+            fly(spr, x, y, tx, E.H() - spr.h / 2, rnd(0.6, 1.0), function() lay_nut(spr, tx, el) end)
+        end)
+    end
+end
+
 -- ── a person in a scene: walks, stands, cheers; the director tells it what to do ──────────────
 
 local function person(el, spr, x, dir, ground)
@@ -292,7 +327,8 @@ local function throw_nuts(p, list, n)
         local q = list[math.random(math.max(1, #list))]
         local tx = q and q.x or p.x + p.dir * rnd(2, 5) * u
         mp.add_timeout(0.08 * k, function()
-            fly(pn, p.x + p.dir * 0.4 * u, p.ground - 1.9 * u, tx + rnd(-0.4, 0.4) * u, E.H() - pn.h / 2, rnd(0.7, 1.0))
+            local lx = tx + rnd(-0.4, 0.4) * u
+            fly(pn, p.x + p.dir * 0.4 * u, p.ground - 1.9 * u, lx, E.H() - pn.h / 2, rnd(0.7, 1.0), function() lay_nut(pn, lx) end)
         end)
     end
 end
@@ -778,8 +814,26 @@ local function kid_person(el, spr, x, dir)
     for _, n in ipairs(el.notes or {}) do if sprite(n) then notes[#notes + 1] = sprite(n) end end
     p.note = #notes > 0 and pick(notes) or nil
     local base = p.update
+    p.passed = {}
     function p.update(dt, t)
         local s = p.steps[1]
+        -- walking past a pepernoot on the ground: now and then it stops and picks it up (the PickUp clip)
+        if s and s.clip == "walk" and p.spr.clips.give and not p.picking then
+            for _, n in ipairs(S.nuts) do
+                if not n.dead and not p.passed[n] and math.abs(n.x - p.x) < 0.25 * unit(p.spr) then
+                    p.passed[n] = true
+                    if math.random() < (el.pick_chance or 0.1) then
+                        p.picking = true
+                        table.insert(p.steps, 1, { clip = "give", face = p.dir, on_end = function()
+                            n.dead, p.picking = true, nil
+                            if not p.hold then p.hold = n.spr end
+                        end })
+                        s = p.steps[1]
+                    end
+                    break
+                end
+            end
+        end
         local ok, lx, ly, fr, var = base(dt, t)
         if not ok then return false end
         local L = { { spr = p.spr, frame = fr, variant = var, x = lx, y = ly } }
@@ -986,6 +1040,7 @@ function S.install(api)
     E.spawn.telescope = S.telescope
     E.spawn.intocht = S.intocht
     E.spawn.meet = S.meet
+    if E.set_hook then E.set_hook("toss", toss) end
     mp.add_forced_key_binding("Ctrl+F10", "sint-meet", function()      -- the next meeting now (each kind in turn)
         local list = {}
         for _, el in ipairs(E.M() and E.M().elements or {}) do if el.type == "meet" and E.elements()[el] then list[#list + 1] = el end end

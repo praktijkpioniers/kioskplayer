@@ -1193,6 +1193,12 @@ function spawn.performer(el, spr, h)
         tc = tc + dt
         local c = C[s.clip]
         local done
+        -- a throw with something to toss (el.toss: a sprite name; sinterklaas.lua's Pieten): halfway
+        -- through the clip it leaves the hand (hooks.toss: where it lands is the theme's business)
+        if s.clip == "throw" and el.toss and hooks.toss and a.tossed ~= si and tc >= 0.45 * c.count / c.fps then
+            a.tossed = si
+            hooks.toss(el, a.x + spr.w / 2, a.y + spr.h * 0.35, dir)
+        end
         if s.clip == "walk" then
             a.x = a.x + dir * v * dt
             if s.off then
@@ -6303,8 +6309,14 @@ local function try_spawn(el, now)
     local met = met_here(el)
     local character = not HANDED_ONLY[el.type] and has_group(groups_of(el), "walker")
     -- (a preview key forces an act, but never a second Sint: René's rule, not a timing)
-    if (not st.force or has_group(groups_of(el), "sint")) and ((character and no_room_for(el))
-            or (not met and not planned and (group_busy(groups_of(el), el) or room_busy(groups_of(el)) or queued_before(el, now)))) then
+    local blocked
+    if st.force then
+        blocked = has_group(groups_of(el), "sint") and (group_busy({ "sint" }, el) or room_busy({ "sint" }))
+    else
+        blocked = (character and no_room_for(el))
+            or (not met and not planned and (group_busy(groups_of(el), el) or room_busy(groups_of(el)) or queued_before(el, now)))
+    end
+    if blocked then
         st.wait_since, st.wait_seen = st.wait_since or now, now
         st.next = now + rnd(2, 6)
         return
@@ -6430,7 +6442,8 @@ if hooks.stm and hooks.stm.install then
         room = function() return room end, free_ids = function() return #free_ids end,
         free_x = free_x, walk_out = walk_out, walk_in_x = walk_in_x, leave = leave, spawn = spawn,
         free_sprite = function(el) return free_sprite_of(el) end,
-        always_line = function() return decks.always() end,   -- {text, always} in the visitor's language, or nil
+        always_line = function() return decks.always() end,
+        set_hook = function(name, fn) hooks[name] = fn end,   -- (a theme module's own hooks, e.g. toss)   -- {text, always} in the visitor's language, or nil
         add = function(a, el)           -- one more actor, not started by try_spawn (not counted)
             if #free_ids < (a.layers or 1) then return false end
             a.el, a.uncounted, a.groups = a.el or el, true, a.groups or {}
