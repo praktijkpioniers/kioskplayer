@@ -184,6 +184,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Tags seen and readers learned are kept in rfid_state_dir (the web page shows them).
     "rfid_enabled": True,
     "rfid_tags": {},
+    # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
+    # language, here on the screen without asking the registry: {"0004123456": "themes:toggle", ...}.
+    # Actions: themes:on, themes:off, themes:toggle (seasonal theming; shared with the room like the
+    # web page's theme settings). The registry may answer {"action": ...} for a staff tag too.
+    "admin_tags": {},
     # the museum's tag registry (track, see the langphone design): a tag not in rfid_tags is looked
     # up as GET <url>/<10-digit tag> -> {"lang": .., "fallback": ..} (404 = unknown). "" = off.
     # The visitor paired the wristband at the language phone; fallback is played when this video
@@ -866,6 +871,7 @@ class App:
         self._room_q: "queue.Queue[tuple[str, Any, dict]]" = queue.Queue()
 
         self.rfid_tags = self._load_rfid_tags(cfg)
+        self.admin_tags = self._load_admin_tags(cfg)
         self.rfid_state_dir = Path(str(cfg.get("rfid_state_dir") or DEFAULT_CONFIG["rfid_state_dir"])).expanduser()
         self._tag_q: "queue.Queue[tuple[str, dict]]" = queue.Queue()
         self.tag_readers: Optional[tagreader.TagReaders] = None
@@ -1282,6 +1288,40 @@ class App:
         tags = cfg.get("rfid_tags") or {}
         return {self.tag_key(t): str(lang).lower() for t, lang in tags.items()} if isinstance(tags, dict) else {}
 
+    def _load_admin_tags(self, cfg: dict[str, Any]) -> dict[str, str]:
+        tags = cfg.get("admin_tags") or {}
+        if not isinstance(tags, dict):
+            return {}
+        return {self.registry_id(t) or self.tag_key(t): str(a).strip().lower() for t, a in tags.items()}
+
+    ADMIN_ACTIONS = ("themes:on", "themes:off", "themes:toggle")
+
+    def _admin_action(self, action: str, tag: str) -> None:
+        """A staff tag: change a setting here (and in the room) and say so on the screen."""
+        if action not in self.ADMIN_ACTIONS:
+            log(f"ADMIN {tag}: unknown action {action!r}")
+            return
+        what = action.split(":", 1)[1]
+        on = (not bool(self.cfg.get("themes_enabled", True))) if what == "toggle" else what == "on"
+        self.cfg["themes_enabled"] = on
+        if not on:
+            self.cfg["themes_force"] = ""                 # a forced preview would keep a theme on
+        try:
+            save_config(self.cfg)
+        except Exception as ex:
+            log(f"ADMIN config not saved: {ex!r}")
+        self.themes.configure(self.cfg)
+        log(f"ADMIN {tag}: {action} -> seasonal theming {'on' if on else 'off'}")
+        if self._themes_shared():
+            try:
+                self.room.set("themes", themes_settings(self.cfg), src="admin-tag")
+            except Exception as ex:
+                log(f"ROOM themes not shared: {ex!r}")
+        try:
+            self.renderer.ipc.show_text(f"Seizoensthema: {'aan' if on else 'uit'}", 2500)
+        except Exception:
+            pass
+
     @staticmethod
     def registry_id(tag: object) -> str:
         """What a reader typed, as the registry's id (the phone's: an EM4100 tag's lower 32 bits as 10
@@ -1314,6 +1354,8 @@ class App:
             with urllib.request.urlopen(rq, timeout=float(self.cfg.get("tag_registry_timeout_s", 2.0))) as r:
                 data = json.loads(r.read().decode("utf-8") or "{}")
             res = {"lang": str(data.get("lang") or "").lower(), "fallback": str(data.get("fallback") or "").lower()}
+            if data.get("action"):
+                res["action"] = str(data["action"]).strip().lower()     # a staff tag made at the phone
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 log(f"TAG registry {url}: HTTP {e.code}")
@@ -1347,6 +1389,12 @@ class App:
     def _handle_tag(self, tag: str, info: dict) -> None:
         """A tag was read: choose its language, tell the room, and note it for the web page."""
         reg = info.pop("_registry", None)
+        action = (getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
+                  or (reg or {}).get("action"))
+        if action:
+            self._note_tag(tag, info, f"admin {action}")
+            self._admin_action(action, tag)
+            return
         lang = self.rfid_tags.get(self.tag_key(tag))
         if reg is not None:
             lang = self._pick_lang(reg["lang"], reg["fallback"]) or None
@@ -2513,6 +2561,7 @@ class App:
         self.default_lang = mlang.norm_lang(new_cfg.get("default_lang", self.default_lang))
         self.lang_full_s = float(new_cfg.get("lang_full_s", self.lang_full_s))
         self.rfid_tags = self._load_rfid_tags(new_cfg)
+        self.admin_tags = self._load_admin_tags(new_cfg)
 
 
         # Paths (optional but usually desired)
