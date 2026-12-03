@@ -3,7 +3,8 @@
   "Sinterklaas (see themes/halloween/theme.json for the keys). Calm: the run-up is three weeks (arrival 11-14 .. pakjesavond 12-05),",
   "so levels 1-7 are mostly decor and a Piet now and then; Sint himself from level 3; level 8 = pakjesavond.",
   "Pieten are roetveegpieten: ordinary faces with a few smudges of soot (tools/bake/recipes/piet.json).",
-  "Ideas and preview keys: IDEAS.md, ideas.csv."
+  "Ideas and preview keys: IDEAS.md, ideas.csv.",
+  "lines_always = lines shown even with balloons off (René's picks only), [{lang: text}], in the visitor's language; performers say one now and then (say_always = chance)."
  ],
  "sprites": {
   "sint3d": {
@@ -368,7 +369,8 @@
    ],
    "not_events": [
     "sinterklaas-intocht"
-   ]
+   ],
+   "say_always": 0.15
   },
   {
    "type": "performer",
@@ -419,7 +421,8 @@
    ],
    "not_events": [
     "sinterklaas-intocht"
-   ]
+   ],
+   "say_always": 0.15
   },
   {
    "_doc": "Sint walks in with his crozier, turns to us, waves or nods, walks on",
@@ -463,7 +466,8 @@
    ],
    "not_events": [
     "sinterklaas-intocht"
-   ]
+   ],
+   "say_always": 0.15
   },
   {
    "_doc": "Sint on Ozosnel (tools/bake/horse.py + ride.py): rides in, stops, waves (the horse grazes, tosses its head), rides on - to the screen next door in a room",
@@ -507,7 +511,8 @@
    ],
    "not_events": [
     "sinterklaas-intocht"
-   ]
+   ],
+   "say_always": 0.15
   },
   {
    "_doc": "A shoe by the chimney with a carrot for the horse, now and then a chocolate letter beside it: calm, in a bottom corner",
@@ -696,5 +701,29 @@
   "Wat doet Piet met een pepernoot op het dak? Hij laat hem rollen!",
   "Zelfs de Waterlinie houdt de stoomboot niet tegen!",
   "Waarom is Ozosnel zo snel? Hij heeft vier hoefijzers en geen rem!"
+ ],
+ "lines_always": [
+  {
+   "nl": "Zelfs de Waterlinie houdt de stoomboot niet tegen!",
+   "en": "Even the Water Line can't stop the steamboat!",
+   "de": "Nicht mal die Wasserlinie hält das Dampfschiff auf!",
+   "fr": "Même la Ligne d'eau n'arrête pas le bateau à vapeur !",
+   "es": "¡Ni siquiera la Línea de Agua detiene el barco de vapor!",
+   "it": "Nemmeno la Linea d'acqua ferma il battello a vapore!",
+   "pt": "Nem a Linha de Água trava o barco a vapor!",
+   "pl": "Nawet Linia Wodna nie zatrzyma parowca!",
+   "cs": "Ani Vodní linie parník nezastaví!",
+   "da": "Selv Vandlinjen kan ikke stoppe dampskibet!",
+   "sv": "Inte ens Vattenlinjen kan stoppa ångbåten!",
+   "ru": "Даже Водная линия не остановит пароход!",
+   "uk": "Навіть Водна лінія не зупинить пароплав!",
+   "tr": "Su Hattı bile buharlı gemiyi durduramaz!",
+   "ar": "حتى خط الماء لا يوقف الباخرة!",
+   "hi": "वॉटर लाइन भी स्टीमबोट को नहीं रोक सकती!",
+   "id": "Garis Air pun tak bisa menghentikan kapal uap!",
+   "zh": "连水防线也挡不住蒸汽船！",
+   "ja": "水の防衛線でも蒸気船は止められない！",
+   "ko": "물의 방어선도 증기선을 막을 수 없어요!"
+  }
  ]
 }

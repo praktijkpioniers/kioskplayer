@@ -4,6 +4,10 @@ The idea list with status is in [ideas.csv](ideas.csv): character, idea, status,
 
 ## Cast rules
 
+- **No text balloons** (all themes; René 2026-12-03): only lines René asks for. Allowed: the joke
+  "Zelfs de Waterlinie houdt de stoomboot niet tegen!", shown in the visitor's chosen language.
+- **One Sint on screen at a time**, in any form (on foot, on Ozosnel, on the boat, on the balcony).
+  Pieten may be several, with caps like Halloween's.
 - Pieten are **roetveegpieten**: ordinary skin with a few soot smudges. No blackface, red lips, earrings or caricature.
 - Sint: red robe and cape, white beard, red mitre with a gold cross, golden crozier.
 - Ozosnel, the white horse (Quaternius CC0). `horse.py --plain` gives it without the saddle cloth (St Maarten can use it).
@@ -95,3 +99,14 @@ child throws it candy**.
 3. Chimney / roof edge: a Piet climbs up and drops a present.
 4. Pakjesavond (5 Dec): a sack of presents, Pieten leave presents behind.
 5. Polish (see ideas.csv).
+
+## Ideas from Rene, 2026-12-03 (after the demo)
+
+1. A kid walks by, takes off a shoe and leaves it. A small fireplace (one per screen, random spot) when
+   there is one, the shoe goes by it; otherwise anywhere.
+2. A kid with a carrot walks in, puts a shoe down, puts the carrot in.
+3. Ozosnel without Sint walks by, sees the carrot, eats it.
+4. Pieten strew pepernoten and candy.
+5. Some pepernoten stay lying.
+6. Fietspiet: a Piet on a bicycle comes by and gets a flat tyre from a pepernoot.
+7. Saturday 12-05 (pakjesavond): all day, the full theme. Sunday 12-06: Sint leaves on the steamboat.

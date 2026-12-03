@@ -679,6 +679,7 @@ def build_manifest(theme: str, level: int, screen_w: int, screen_h: int, text: b
         "jokes": tdef.get("jokes") or [],
         "planner": tdef.get("planner"),
         "shouts": tdef.get("shouts") or [],
+        "lines_always": tdef.get("lines_always") or [],   # shown with text off too (René's picks), per language
     }
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = CACHE_DIR / f"manifest_{theme}.json"

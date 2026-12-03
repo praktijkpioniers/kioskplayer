@@ -122,8 +122,35 @@ local function text_on()
     return M and M.text or false
 end
 
--- What a talking character says: a shout, or (sometimes) a "question? punchline!" joke.
+-- Lines René allowed with balloons off (theme.json "lines_always": [{"nl": .., "en": .., ...}]), in the
+-- visitor's language: the subtitles' (a tag or the language button chose it; the default is Dutch), else
+-- the audio's, else Dutch. (Fields on decks: the main chunk is at Lua's 200-locals limit.)
+decks.LANG2 = { nld = "nl", dut = "nl", eng = "en", deu = "de", ger = "de", fra = "fr", fre = "fr", spa = "es",
+                zho = "zh", chi = "zh", kor = "ko", por = "pt", ita = "it", pol = "pl", rus = "ru", ukr = "uk",
+                ces = "cs", cze = "cs", dan = "da", swe = "sv", tur = "tr", ara = "ar", jpn = "ja", hin = "hi",
+                ind = "id" }
+decks.lang = function()
+    local l = mp.get_property("current-tracks/sub/lang") or mp.get_property("current-tracks/audio/lang") or "nl"
+    l = tostring(l):lower()
+    if l == "" or l == "und" or l == "mul" or l == "zxx" then return "nl" end   -- (not known: the museum's own)
+    return decks.LANG2[l] or l:sub(1, 2)
+end
+-- one of the always-lines in the visitor's language, as a balloon line (shown with text off too), or nil
+decks.always = function()
+    local A = M and M.lines_always
+    if type(A) ~= "table" or #A == 0 then return nil end
+    return { tr = A[math.random(#A)], always = true }
+end
+-- the line's text now: an always-line in the language chosen at this moment (a tag may switch it mid-act)
+decks.text_of = function(line)
+    if not line.tr then return line.text end
+    return line.tr[decks.lang()] or line.tr.en or line.tr.nl
+end
+
+-- What a talking character says: a shout, or (sometimes) a "question? punchline!" joke. With text off,
+-- now and then (el.say_always, a chance) one of the always-lines.
 local function pick_line(el)
+    if el.say and not text_on() and el.say_always and math.random() < el.say_always then return decks.always() end
     if not (el.say and text_on()) then return nil end
     local j = (math.random() < (el.joke_chance or 0.3)) and next_text("jokes") or nil
     if j then
@@ -213,7 +240,7 @@ local NOT_UNIQUE = { flyer = true, particles = true }   -- travel from screen to
 
 local function claim_key(spr) return "spr:" .. tostring(spr and spr.name) end
 -- groups that are one at a time in the whole room, not just on a screen (claimed as "grp:<name>")
-local ROOM_GROUPS = { flying = true }
+local ROOM_GROUPS = { flying = true, sint = true }   -- (sint: one Sint in the whole room - René: never two)
 local function taken(spr) return room.taken[claim_key(spr)] == true end
 local function holding() return room.active and not room.ready end
 
@@ -6275,7 +6302,8 @@ local function try_spawn(el, now)
     -- peekers would keep the rare acts out for good)
     local met = met_here(el)
     local character = not HANDED_ONLY[el.type] and has_group(groups_of(el), "walker")
-    if not st.force and ((character and no_room_for(el))
+    -- (a preview key forces an act, but never a second Sint: René's rule, not a timing)
+    if (not st.force or has_group(groups_of(el), "sint")) and ((character and no_room_for(el))
             or (not met and not planned and (group_busy(groups_of(el), el) or room_busy(groups_of(el)) or queued_before(el, now)))) then
         st.wait_since, st.wait_seen = st.wait_since or now, now
         st.next = now + rnd(2, 6)
@@ -6402,6 +6430,7 @@ if hooks.stm and hooks.stm.install then
         room = function() return room end, free_ids = function() return #free_ids end,
         free_x = free_x, walk_out = walk_out, walk_in_x = walk_in_x, leave = leave, spawn = spawn,
         free_sprite = function(el) return free_sprite_of(el) end,
+        always_line = function() return decks.always() end,   -- {text, always} in the visitor's language, or nil
         add = function(a, el)           -- one more actor, not started by try_spawn (not counted)
             if #free_ids < (a.layers or 1) then return false end
             a.el, a.uncounted, a.groups = a.el or el, true, a.groups or {}
@@ -6624,22 +6653,46 @@ local function tick_demo(t)
     end
 end
 
+-- Wrap at n columns; returns the lines and their widths. Widths count characters, not bytes (UTF-8:
+-- Cyrillic, Arabic, Hindi), and Chinese/Japanese/Korean characters as two columns each and as places to
+-- break (they have no spaces).
 local function wrap(text, n)
-    local lines, cur = {}, ""
-    for word in text:gmatch("%S+") do
-        if cur ~= "" and #cur + 1 + #word > n then lines[#lines + 1] = cur; cur = word
-        else cur = (cur == "") and word or (cur .. " " .. word) end
+    local units = {}          -- { s, width, space_before }
+    local gap = false
+    for ch in text:gmatch("[\1-\127\194-\244][\128-\191]*") do
+        local b = ch:byte(1)
+        local cp = b < 0x80 and b or (b < 0xE0 and (b % 0x20) * 64 + ch:byte(2) % 64)
+                   or (b < 0xF0 and ((b % 0x10) * 64 + ch:byte(2) % 64) * 64 + ch:byte(3) % 64) or 0x10000
+        if ch:match("^%s$") then gap = true
+        elseif #units > 0 and not gap and (cp == 0x3001 or cp == 0x3002 or cp == 0xFF01 or cp == 0xFF0C
+                or cp == 0xFF1F or cp == 0x300D or cp == 0x30FC) then       -- 、。！，？」ー never start a line
+            local u = units[#units]; u[1], u[2] = u[1] .. ch, u[2] + 2
+        elseif cp >= 0x2E80 and not (cp >= 0xFE00 and cp <= 0xFE6F) then       -- wide: a unit of its own
+            units[#units + 1] = { ch, 2, gap, wide = true }; gap = false
+        elseif #units > 0 and not gap and not units[#units].wide then           -- part of the word
+            local u = units[#units]; u[1], u[2] = u[1] .. ch, u[2] + 1
+        else units[#units + 1] = { ch, 1, gap }; gap = false end
     end
-    if cur ~= "" then lines[#lines + 1] = cur end
-    return lines
+    local lines, widths, cur, cw = {}, {}, "", 0
+    for _, u in ipairs(units) do
+        local sep = (cur ~= "" and u[3]) and 1 or 0
+        if cur ~= "" and cw + sep + u[2] > n then
+            lines[#lines + 1], widths[#widths + 1] = cur, cw
+            cur, cw = u[1], u[2]
+        else
+            cur, cw = cur .. (sep == 1 and " " or "") .. u[1], cw + sep + u[2]
+        end
+    end
+    if cur ~= "" then lines[#lines + 1], widths[#widths + 1] = cur, cw end
+    return lines, widths
 end
 
 -- Speech balloon above (cx, tip_y): rounded box with a tail, outline and text in one ASS event pair.
 local function balloon(out, cx, tip_y, text)
     local fs = math.floor(H * 0.03)
-    local lines = wrap(text, 22)
+    local lines, widths = wrap(text, 22)
     local longest = 0
-    for _, l in ipairs(lines) do longest = math.max(longest, #l) end
+    for _, w in ipairs(widths) do longest = math.max(longest, w) end
     local pad, r, tail = fs * 0.7, fs * 0.8, fs * 1.1
     local bw = longest * fs * 0.56 + 2 * pad
     local bh = #lines * fs * 1.2 + 2 * pad
@@ -6683,9 +6736,9 @@ local function render_ass(now)
                 "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HDDDDDD&\\1a&H60&\\p1}m %d 0 l %d 0 l %d %d l %d %d{\\p0}",
                 tx - 1, tx + 1, tx + 1, ty + 4, tx - 1, ty + 4)
         end
-        if a.talking and a.line and a.sx and text_on() and not said then
+        if a.talking and a.line and a.sx and (text_on() or a.line.always) and not said then
             said = true  -- one balloon at a time keeps it readable
-            local text = a.line.text
+            local text = decks.text_of(a.line)
             if a.line.punch and a.say_t and t - a.say_t > (a.el.punchline or 3.5) then text = a.line.punch end
             balloon(out, a.sx + a.spr.w * 0.5, a.sy + a.spr.h * (a.el.say_y or 0.05), text)
         end
