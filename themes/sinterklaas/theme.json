@@ -433,6 +433,58 @@
   "load_g1": {
    "file": "gift_c.png",
    "height": 0.075
+  },
+  "townhall": {
+   "file": "townhall.png",
+   "height": 0.5
+  },
+  "throne_s": {
+   "file": "throne.png",
+   "height": 0.2
+  },
+  "book_open_s": {
+   "file": "book_open.png",
+   "height": 0.045
+  },
+  "book_closed_s": {
+   "file": "book_closed.png",
+   "height": 0.04
+  },
+  "chimney_s": {
+   "file": "chimney.png",
+   "height": 0.17
+  },
+  "chocomelk_s": {
+   "file": "chocomelk.png",
+   "height": 0.035
+  },
+  "speculaas_s": {
+   "file": "speculaas.png",
+   "height": 0.045
+  },
+  "speculaas_tiny": {
+   "file": "speculaas.png",
+   "height": 0.024
+  },
+  "bicycle_omafiets": {
+   "file": "bicycle2.png",
+   "height": 0.1
+  },
+  "bicycle_red": {
+   "file": "bicycle_red.png",
+   "height": 0.09
+  },
+  "school_a": {
+   "file": "school.png",
+   "height": 0.5
+  },
+  "school_b": {
+   "file": "school_2.png",
+   "height": 0.5
+  },
+  "school_c": {
+   "file": "school_3.png",
+   "height": 0.5
   }
  },
  "elements": [
@@ -481,7 +533,7 @@
    ]
   },
   {
-   "_doc": "the arrival day: the tour harbour -> town hall -> shop (sinterklaas.lua)",
+   "_doc": "the arrival day: the tour harbour -> town hall -> school (sinterklaas.lua)",
    "type": "intocht",
    "events": [
     "sinterklaas-intocht"
@@ -520,9 +572,12 @@
    "overshoot": 0.3,
    "splash": 0.5,
    "townhall": "townhall",
-   "shop": "shop",
-   "shop_sign": "HEMA",
-   "balcony": 0.52,
+   "school": [
+    "school_a",
+    "school_b",
+    "school_c"
+   ],
+   "balcony": 0.33,
    "lines_see": [
     "Daar is de stoomboot!",
     "Kijk! De boot!",
@@ -557,9 +612,9 @@
     "Dag kinderen!",
     "Wat zijn jullie met veel!"
    ],
-   "lines_shop": [
-    "Wat een mooie winkel!",
-    "Ik heb iets lekkers gekocht!"
+   "lines_school": [
+    "Dag kinderen!",
+    "Wat een mooie school!"
    ],
    "lines_bye": [
     "Dag Sint!",
@@ -648,7 +703,8 @@
    "max_lying": 10,
    "stay_chance": 0.3,
    "toss_candy": [
-    "choco_tiny"
+    "choco_tiny",
+    "speculaas_tiny"
    ],
    "candy_chance": 0.2
   },
@@ -712,7 +768,8 @@
    "max_lying": 10,
    "stay_chance": 0.3,
    "toss_candy": [
-    "choco_tiny"
+    "choco_tiny",
+    "speculaas_tiny"
    ],
    "candy_chance": 0.2
   },
@@ -978,7 +1035,9 @@
    "candy_held": [
     "candy_s",
     "candy_s",
-    "chocoletter_s"
+    "chocoletter_s",
+    "speculaas_s",
+    "chocomelk_s"
    ],
    "min": 1,
    "full": 8,
@@ -1044,7 +1103,9 @@
     "g_toy_bear",
     "g_toy_car",
     "g_toy_doll",
-    "chocoletter_s"
+    "chocoletter_s",
+    "speculaas_s",
+    "chocomelk_s"
    ],
    "gift_chance": 0.5,
    "max_kids": 3,
@@ -1172,7 +1233,8 @@
     "g_gift_c_2",
     "g_toy_bear",
     "g_toy_car",
-    "g_toy_doll"
+    "g_toy_doll",
+    "speculaas_s"
    ],
    "piets": [
     "piet3d",
@@ -1212,7 +1274,9 @@
     "sinterklaas-intocht"
    ],
    "fireplace": "fireplace_s",
-   "fireplace_chance": 0.6
+   "fireplace_chance": 0.6,
+   "chimney": "chimney_s",
+   "chimney_chance": 0.5
   },
   {
    "_doc": "a naughty kid shoots a pepernoot at a Piet with a sack: into the sack it goes, carried off wriggling (René 2026-12-03)",

@@ -16,11 +16,12 @@
 --       dripping), Sint comes down the gangplank, waves to everyone, the Pieten throw pepernoten. Then
 --       Sint and the Pieten walk on (to the town hall), the crowd waves, the empty boat sails off.
 --     townhall: the town hall rises behind; Sint and the Pieten walk in, Sint appears on the balcony and
---       waves, children cheer below, a Piet throws pepernoten, then on (to the shop).
---     shop: the shop rises; Sint goes in, comes out again, the Pieten hand out sweets; children cheer;
+--       waves, children cheer below, a Piet throws pepernoten, then on (to the school).
+--     school: the school rises; Sint goes in, comes out again with a bunch of kids running out behind him
+--       (René 2026-12-04: a school, not a shop), the Pieten hand out sweets; children cheer;
 --       everyone walks off.
 -- Preview keys: Ctrl+F11 the arrival now (harbour), Ctrl+F12 the telescope now,
--- Alt+F11 the town hall stage, Alt+F12 the shop stage.
+-- Alt+F11 the town hall stage, Alt+F12 the school stage.
 
 local S = {}
 local E                         -- the engine API (see stmaarten.lua: S.install)
@@ -210,6 +211,11 @@ local function person(el, spr, x, dir, ground)
         end
         local y = a.ground
         if a.yf then y = a.yf(a) end
+        if a.hidden then      -- inside somewhere (the school, a chimney): drawn off screen
+            a.cx = a.x
+            if a.listed or a.carry then return true, { { spr = a.spr, frame = frame, variant = false, x = -10000, y = -10000 } } end
+            return true, -10000, -10000, frame, false
+        end
         local l = layer(a.spr, frame, a.dir < 0, a.x, y)
         a.cx = a.x
         if a.carry then      -- on his back, over the shoulder; a bag with someone in it wriggles
@@ -313,7 +319,7 @@ local BOAT_W, BOAT_H = 437 / 47.0, 6.0
 local function deck(x, d) return { (x - 0.5) * BOAT_W, (0.97 - d) * BOAT_H } end
 local RIDERS = { sint = deck(0.74, 0.63), aft = deck(0.13, 0.62), roof = deck(0.56, 0.44) }
 
-local stage_next = { harbour = "townhall", townhall = "shop" }
+local stage_next = { harbour = "townhall", townhall = "school" }
 
 local function crowd(el, side, xs, dir_face)
     local list = {}
@@ -721,11 +727,11 @@ local function harbour(el, boat, h)
     return a
 end
 
--- town hall / shop: a building rises behind (when its art is there), Sint and the Pieten walk in
+-- town hall / school: a building rises behind (when its art is there), Sint and the Pieten walk in
 local function visit(el, stage, h)
     local W, H = E.W(), E.H()
     local dir = (h and h.dir) or (math.random() < 0.5 and 1 or -1)
-    local bspr = sprite(stage == "townhall" and (el.townhall or "townhall") or (el.shop or "shop"))
+    local bspr = stage == "townhall" and sprite(el.townhall or "townhall") or one_of(el.school or "school")
     local sint = sprite(el.sint or "sint_s")
     if not sint then return nil end
     local a = { el = el, spr = bspr or sint, tc = 0, unique = true, sint = "intocht", backdrop = 1 }
@@ -772,9 +778,25 @@ local function visit(el, stage, h)
                          { clip = "idle", dur = 1.5, on_end = function() s_p.yf = nil end } })
                 ev = { { at = 2, fn = function() say(s_p, pick(el.lines_balcony or { "Dag kinderen!" }), 3) end } }
             elseif bspr then
-                -- the shop: Sint goes in (gone a moment), comes out again
+                -- the school: Sint goes in (gone a moment), comes out again, the kids run out behind him
                 s_p.go({ { clip = "turn_front" }, { clip = "idle", dur = 0.3, on_end = function() s_p.hidden = true end },
-                         { clip = "idle", dur = 4, on_end = function() s_p.hidden = false; say(s_p, pick(el.lines_shop or { "Wat een mooie winkel!" }), 3) end },
+                         { clip = "idle", dur = 4, on_end = function()
+                             s_p.hidden = false
+                             say(s_p, pick(el.lines_school or { "Dag kinderen!" }), 3)
+                             local names = el.school_kids or el.crowd or {}
+                             for i = 1, math.random(range(el.school_n, 3)) do
+                                 mp.add_timeout(0.5 + 0.45 * i, function()
+                                     local spr = sprite(names[math.random(math.max(1, #names))])
+                                     if not spr or a.dead or E.free_ids() <= 4 then return end
+                                     local side = (i % 2 == 0) and 1 or -1
+                                     local k = person(el, spr, bx + rnd(-0.02, 0.02) * W, side)
+                                     k.uncounted = true
+                                     k.go({ { clip = "walk", walk_to = bx + side * rnd(0.12, 0.3) * W },
+                                            { clip = "idle", dur = 0.2, face = -side } })
+                                     if E.add(k, el) then k.cheering = k.spr.clips.cheer and "cheer"; folk[#folk + 1] = k end
+                                 end)
+                             end
+                         end },
                          { clip = "wave" }, { clip = "nod" } })
                 ev = {}
             else
@@ -804,20 +826,12 @@ local function visit(el, stage, h)
             local e = ev[i]
             if pt >= e.at then table.remove(ev, i); e.fn() end
         end
-        if s_p and s_p.hidden then s_p.hide_t = true end
         if a.dead then return false end
         if not bspr then return true, -10000, -10000, 0, false end
         local l = layer(bspr, 0, false, bx, H + bspr.h * (1 - rise))
         a.cx = bx
         return true, l.x, l.y, l.frame, l.variant
     end
-    -- the shop's sign: lettering of our own (the AI art has a blank sign board)
-    a.ass = safe_ass(function(out)
-        if stage ~= "shop" or not bspr or not el.shop_sign or rise < 0.98 then return end
-        local fs = math.floor(bspr.h * (el.sign_size or 0.08))
-        out[#out + 1] = string.format("{\\an5\\pos(%d,%d)\\fs%d\\b1\\bord2\\shad0\\1c&HFFFFFF&\\3c&H101060&\\fnDejaVu Sans}%s",
-            bx, H - bspr.h * (el.sign_y or 0.62), fs, el.shop_sign)
-    end)
     a.leave = function() ph, pt = "sink", 17 end
     return a
 end
@@ -1065,14 +1079,34 @@ function S.shoenight(el, _, h)
     local carrot = math.random() < (el.carrot_chance or 0.7)
     local sling = naughty and thing(el.slingshot) or nil
     local mine, cast = {}, {}
-    local a = { el = el, spr = ks, sint = "shoenight", director = true }
+    local a = { el = el, spr = ks, sint = "shoenight", director = true, puffs = {} }
     mine[a] = true
+    a.ass = safe_ass(function(out)          -- soot puffs: at the chimney pot, then out of the fireplace
+        for i = #a.puffs, 1, -1 do
+            local f = a.puffs[i]
+            local s2 = (now() - f.t) / 1.6
+            if s2 >= 1 then table.remove(a.puffs, i) else
+                for k = 0, 4 do
+                    local r = f.r * (0.5 + 0.9 * s2) * (1 - k * 0.12)
+                    local x = f.x + math.sin(k * 2.3) * f.r * (0.4 + s2)
+                    local y = f.y - f.r * (0.2 + 1.2 * s2) * (1 + k * 0.3)
+                    out[#out + 1] = string.format("{\\an7\\pos(%d,%d)\\bord0\\shad0\\blur3\\1c&H303030&\\1a&H%02X&\\p1}%s{\\p0}",
+                        x, y, math.floor(60 + 190 * s2), circle(r))
+                end
+            end
+        end
+    end)
     local function enter(p) if E.add(p, el) then cast[#cast + 1] = p; mine[p] = true; return p end end
     local function edge(d, u) return d > 0 and W + 2 * u or -2 * u end
 
     -- the shoe on the ground: drawn with what is in it
     local shoe = { el = { type = "sint_shoe", hz = 4, video_min = el.video_min or 0 }, uncounted = true, layers = 3, back = true }   -- (on the ground: everyone walks in front of it)
     if math.random() < (el.fireplace_chance or 0) then shoe.fire = one_of(el.fireplace) end
+    -- now and then the chimney above the fireplace: the Piet comes down it (René's gag: the impossibly
+    -- small chimney, in at the top, out at the bottom)
+    if shoe.fire and math.random() < (el.chimney_chance or 0) then shoe.chim = one_of(el.chimney) end
+    local fire_x = shoe.fire and sx + side * 0.25 * shoe.fire.w
+    local function chim_y() return H - shoe.fire.h - shoe.chim.h * (el.chimney_sink or 0.9) end   -- (its top)
     shoe.spr = carrot and pick(shoes) or (thing(el.shoes_plain) or pick(shoes))
     function shoe.update()
         if shoe.dead or now() - (a.seen or now()) > 5 then return false end   -- (its scene is gone)
@@ -1080,7 +1114,11 @@ function S.shoenight(el, _, h)
         local L = {}
         if shoe.fire then         -- the shoe stands by the fireplace, in front of it
             local f = shoe.fire
-            L[#L + 1] = { spr = f, frame = 0, variant = false, x = sx + side * 0.25 * f.w - f.w / 2, y = H - f.h }
+            L[#L + 1] = { spr = f, frame = 0, variant = false, x = fire_x - f.w / 2, y = H - f.h }
+        end
+        if shoe.chim then         -- the roof with its chimney, right above
+            local c = shoe.chim
+            L[#L + 1] = { spr = c, frame = 0, variant = false, x = fire_x - c.w / 2, y = chim_y() }
         end
         L[#L + 1] = { spr = sp, frame = 0, variant = side < 0, x = sx - sp.w / 2, y = H - sp.h }
         if shoe.item then
@@ -1148,14 +1186,37 @@ function S.shoenight(el, _, h)
             local up = unit(ps)
             local d = math.random() < 0.5 and 1 or -1
             visitor = person(el, ps, edge(-d, up), d)
-            visitor.uncounted = true
             local gift = (not naughty) and thing(el.gifts) or nil
-            visitor.go({ { clip = "walk", walk_to = sx - d * 0.5 * up },
+            local down = {}
+            if shoe.chim then   -- on the roof, a hop, into the chimney; out of the fireplace below
+                local c = shoe.chim
+                d = -side       -- (from the fireplace to the shoe)
+                local mouth = fire_x + (el.chimney_mouth or 0.1) * c.w        -- the chimney pot's middle
+                local roof = chim_y() + c.h * (el.chimney_roof or 0.62)       -- where he stands
+                visitor = person(el, ps, mouth + side * 0.6 * up, d)
+                visitor.dir = -side
+                visitor.hidden, visitor.yf = true, function() return roof end
+                down = { { clip = "idle", dur = 0.2, on_end = function() visitor.hidden = false end },
+                         { clip = "hop" }, { clip = "idle", dur = 0.4, face = -side },
+                         { clip = "hop", on_end = function()
+                             visitor.hidden = true
+                             a.puffs[#a.puffs + 1] = { t = now(), x = mouth, y = chim_y(), r = 0.4 * up }
+                         end },
+                         { clip = "idle", dur = el.chimney_time or 1.8, on_end = function()
+                             visitor.yf, visitor.x, visitor.hidden = nil, fire_x, false
+                             a.puffs[#a.puffs + 1] = { t = now(), x = fire_x, y = H - 0.3 * shoe.fire.h, r = 0.6 * up }
+                         end },
+                         { clip = "hop" } }
+            end
+            visitor.uncounted = true
+            local steps = { { clip = "walk", walk_to = sx - d * 0.5 * up },
                          { clip = "pick", face = d, on_start = function()
                              mp.add_timeout(0.6, function() if gift then shoe.item = gift end end)
                          end },
                          { clip = "idle", dur = naughty and 1.6 or 0.4 }, { clip = naughty and "turn_front" or "hop" },
-                         { clip = "walk", walk_to = edge(d, up), on_end = function() visitor.dead = true end } })
+                         { clip = "walk", walk_to = edge(d, up), on_end = function() visitor.dead = true end } }
+            for i = #down, 1, -1 do table.insert(steps, 1, down[i]) end
+            visitor.go(steps)
             enter(visitor)
             phase("piet", { "walker", "piet" })
         else
@@ -1490,7 +1551,7 @@ function S.install(api)
     end)
     mp.add_forced_key_binding("Ctrl+F11", "sint-intocht", function() force("intocht", "harbour") end)
     mp.add_forced_key_binding("Alt+F11", "sint-townhall", function() force("intocht", "townhall") end)
-    mp.add_forced_key_binding("Alt+F12", "sint-shop", function() force("intocht", "shop") end)
+    mp.add_forced_key_binding("Alt+F12", "sint-school", function() force("intocht", "school") end)
     mp.add_forced_key_binding("Ctrl+F12", "sint-telescope", function() force("telescope") end)
     mp.add_periodic_timer(0.5, function() if E.M() then pcall(tick_queue) end end)
 end
