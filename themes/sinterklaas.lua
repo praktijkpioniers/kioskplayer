@@ -1071,7 +1071,7 @@ function S.shoenight(el, _, h)
     local function edge(d, u) return d > 0 and W + 2 * u or -2 * u end
 
     -- the shoe on the ground: drawn with what is in it
-    local shoe = { el = { type = "sint_shoe", hz = 4, video_min = el.video_min or 0 }, uncounted = true, layers = 3 }
+    local shoe = { el = { type = "sint_shoe", hz = 4, video_min = el.video_min or 0 }, uncounted = true, layers = 3, back = true }   -- (on the ground: everyone walks in front of it)
     if math.random() < (el.fireplace_chance or 0) then shoe.fire = one_of(el.fireplace) end
     shoe.spr = carrot and pick(shoes) or (thing(el.shoes_plain) or pick(shoes))
     function shoe.update()

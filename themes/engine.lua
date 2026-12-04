@@ -97,8 +97,15 @@ local function reset_ids()
     for id = ACTOR_IDS.first, ACTOR_IDS.last do free_ids[#free_ids + 1] = id end
 end
 
-local function take_id()
-    return table.remove(free_ids)
+-- low: the lowest free id, drawn under everything else (a fireplace that people walk in front of)
+-- (otherwise the highest: a newcomer never slips under a back actor through a freed low id)
+local function take_id(low)
+    if #free_ids == 0 then return nil end
+    local mi = 1
+    for i = 2, #free_ids do
+        if (low and free_ids[i] < free_ids[mi]) or (not low and free_ids[i] > free_ids[mi]) then mi = i end
+    end
+    return table.remove(free_ids, mi)
 end
 
 local function give_id(id)
@@ -6456,10 +6463,10 @@ if hooks.stm and hooks.stm.install then
                 local st = elements[el]
                 if st then st.next = mp.get_time() + rnd(range(el.every, 30)) end
             end
-            a.id = take_id()
+            a.id = take_id(a.back)
             if a.layers then
                 a.ids = { a.id }
-                for k = 2, a.layers do a.ids[k] = take_id() end
+                for k = 2, a.layers do a.ids[k] = take_id(a.back) end
                 table.sort(a.ids)
             end
             actors[#actors + 1] = a
