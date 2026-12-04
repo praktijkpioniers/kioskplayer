@@ -73,6 +73,9 @@ def hat_props(kind, wool, wool2):
     if kind == "cap":
         return [{"bone": "head", "shape": "sphere", "at": [0, 0.02, 0.74], "size": [0.52, 0.52, 0.32], "color": wool},
                 {"bone": "head", "shape": "cube", "at": [0, -0.5, 0.6], "size": [0.5, 0.32, 0.05], "color": wool}]
+    if kind == "cap_back":  # the peak at the back of the head
+        return [{"bone": "head", "shape": "sphere", "at": [0, 0.02, 0.74], "size": [0.52, 0.52, 0.32], "color": wool},
+                {"bone": "head", "shape": "cube", "at": [0, 0.52, 0.6], "size": [0.5, 0.32, 0.05], "color": wool}]
     if kind == "bobble":    # a long knitted hat, its tail with the pompom hanging back
         return [{"bone": "head", "shape": "sphere", "at": [0, 0.02, 0.76], "size": [0.53, 0.53, 0.36], "color": wool},
                 {"bone": "head", "shape": "cone", "at": [0, 0.22, 1.12], "size": [0.26, 0.5], "rot": [-35, 0, 0], "color": wool},
@@ -119,6 +122,23 @@ EXTRA = [
 ]
 N_ALL = N_KIDS + len(EXTRA)
 
+# the naughty kid (René 2026-12-04: "his looks not clear enough to be bad"): the cartoon rascal -
+# cap on backwards, a black bandit mask over the eyes, a striped jumper. Baked for the Sinterklaas
+# theme only (themes/sinterklaas/anim/rascal_N), not one of the St Maarten crowd.
+RASCALS = [
+    dict(face=FACES[0], body="Rogue", hat="cap_back", coat="#e8e4da", wool="#202028", wool2="#d8382f", scarf=False,
+         skin="#f2c09a", hair="#5a3418", legs=0.85, rascal=True),
+    dict(face=FACES[0], body="Rogue", hat="cap_back", coat="#e8e4da", wool="#d8382f", wool2="#202028", scarf=False,
+         skin="#a8704a", hair="#0d0b0b", legs=0.8, rascal=True),
+]
+
+
+RASCAL_EYES = 0.36
+RASCAL_BAND = 0.555
+RASCAL_EYE_X = 0.17
+RASCAL_FRONT = -0.56
+RASCAL_STRIPES = [(0.05, 0.47), (-0.12, 0.47), (-0.29, 0.46)]
+
 
 def all_outfits():
     return outfits() + EXTRA
@@ -147,6 +167,13 @@ def recipe(o, i):
     props = hat_props(o["hat"], o["wool"], o["wool2"])
     if o["scarf"]:
         props += scarf_props(o["wool2"] if o["hat"] != "bare" else o["wool"])
+    if o.get("rascal"):        # bandit mask round the eyes; black rings round the jumper
+        props += [{"bone": "head", "shape": "cylinder", "at": [0, -0.02, RASCAL_EYES], "size": [RASCAL_BAND, 0.15], "axis": "z", "color": "#141418"}]
+        for sx in (-RASCAL_EYE_X, RASCAL_EYE_X):     # eyeholes: white, a black pupil in each
+            props += [{"bone": "head", "shape": "sphere", "at": [sx, RASCAL_FRONT, RASCAL_EYES], "size": [0.075, 0.03, 0.06], "color": "#f4f4ee"},
+                      {"bone": "head", "shape": "sphere", "at": [sx, RASCAL_FRONT - 0.025, RASCAL_EYES], "size": [0.032, 0.02, 0.04], "color": "#101010"}]
+        props += [{"bone": "chest", "shape": "cylinder", "at": [0, 0, z], "size": [r, 0.07], "axis": "z", "color": "#202028"}
+                  for z, r in RASCAL_STRIPES]
     # mittens
     props += [{"bone": "hand.l", "shape": "sphere", "at": [0.09, 0, 0], "size": [0.12, 0.12, 0.12], "color": o["wool"]},
               {"bone": "hand.r", "shape": "sphere", "at": [-0.09, 0, 0], "size": [0.12, 0.12, 0.12], "color": o["wool"]}]
@@ -198,5 +225,8 @@ if __name__ == "__main__":
         jobs = int(next((a[2:] for a in sys.argv[2:] if a.startswith("-j")), 4) or 4)
         which = args or [f"{i:02d}" for i in range(N_ALL)]
         sys.exit(0 if bake(which, jobs) else 1)
+    elif cmd == "rascal":          # python3 kids.py rascal N OUTDIR [size]: one rascal recipe to stdout-file
+        n = int(sys.argv[2])
+        json.dump(recipe(RASCALS[n], 100 + n), open(sys.argv[3], "w"), indent=1)
     elif cmd == "sprites":
         print(json.dumps({f"kid_{i:02d}": {"anim": f"anim/kid_{i:02d}", "unit": 0.075} for i in range(N_ALL)}, indent=1))

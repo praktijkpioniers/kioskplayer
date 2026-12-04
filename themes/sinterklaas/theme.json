@@ -485,6 +485,18 @@
   "school_c": {
    "file": "school_3.png",
    "height": 0.5
+  },
+  "rascal_0": {
+   "anim": "anim/rascal_0",
+   "unit": 0.08
+  },
+  "rascal_1": {
+   "anim": "anim/rascal_1",
+   "unit": 0.08
+  },
+  "mailsack_s": {
+   "file": "mailsack.png",
+   "height": 0.13
   }
  },
  "elements": [
@@ -1276,10 +1288,14 @@
    "fireplace": "fireplace_s",
    "fireplace_chance": 0.6,
    "chimney": "chimney_s",
-   "chimney_chance": 0.5
+   "chimney_chance": 0.5,
+   "rascals": [
+    "rascal_0",
+    "rascal_1"
+   ]
   },
   {
-   "_doc": "a naughty kid shoots a pepernoot at a Piet with a sack: into the sack it goes, carried off wriggling (René 2026-12-03)",
+   "_doc": "the rascal (bandit mask, striped jumper) keeps shooting pepernoten with his slingshot; a Piet sneaks up behind him and puts him in the sack (René 2026-12-03/04)",
    "type": "naughty",
    "kids": [
     "kid_m00",
@@ -1302,14 +1318,13 @@
     "kid_m17"
    ],
    "piets": [
-    "piet_b3d",
-    "piet_e3d",
-    "piet_g3d"
+    "piet3d",
+    "piet_c3d",
+    "piet_d3d",
+    "piet_f3d"
    ],
    "sack": [
-    "sack_0",
-    "sack_1",
-    "sack_2"
+    "mailsack_s"
    ],
    "slingshot": "slingshot_s",
    "ammo": "pepernoot",
@@ -1329,7 +1344,21 @@
    ],
    "not_events": [
     "sinterklaas-intocht"
-   ]
+   ],
+   "rascals": [
+    "rascal_0",
+    "rascal_1"
+   ],
+   "shots": [
+    5,
+    8
+   ],
+   "shot_gap": [
+    1.2,
+    2.2
+   ],
+   "sack_fixed": true,
+   "sack_back": 0.6
   },
   {
    "_doc": "Sunday 12-06: the departure - sacks with naughty kids aboard (one may escape), Sint waves and boards, the boat sails off (René 2026-12-03)",

@@ -221,12 +221,12 @@ local function person(el, spr, x, dir, ground)
         if a.carry then      -- on his back, over the shoulder; a bag with someone in it wriggles
             local u, c = unit(a.spr), a.carry
             local wr = a.wriggle and (math.sin(t * 9) * 0.06 + math.max(0, math.sin(t * 2.3)) * math.sin(t * 23) * 0.05) * u or 0
-            local cx = a.x - a.dir * 0.35 * u + wr
+            local cx = a.x - a.dir * (a.carry_back or 0.35) * u + wr
             if a.carry_front then    -- in his arms, in front of him (a crate, a pile of presents)
                 local bob = math.abs(math.sin(t * 6)) * 0.03 * u
                 return true, { l, { spr = c, frame = 0, variant = false, x = a.x + a.dir * 0.25 * u - c.w / 2, y = y - 0.75 * u - c.h - bob } }
             end
-            return true, { { spr = c, frame = 0, variant = a.dir < 0, x = cx - c.w / 2, y = y - 1.45 * u - c.h * 0.55 - math.abs(wr) }, l }
+            return true, { { spr = c, frame = 0, variant = a.dir < 0 and not a.carry_fixed, x = cx - c.w / 2, y = y - 1.45 * u - c.h * 0.55 - math.abs(wr) }, l }
         end
         if a.listed then return true, { l } end     -- (added with layers for a carried sack: always a list)
         return true, l.x, l.y, l.frame, l.variant
@@ -1071,11 +1071,12 @@ function S.shoenight(el, _, h)
     local shoes = sprites_of(el.shoes)
     if #kids == 0 or #shoes == 0 or E.free_ids() < 10 then return nil end
     local thing = function(list) local l = sprites_of(list); return #l > 0 and pick(l) or nil end
-    local ks = pick_new(kids)
+    local naughty = math.random() < (el.naughty_chance or 0.15)
+    local rascals = sprites_of(el.rascals)
+    local ks = (naughty and #rascals > 0) and pick_new(rascals) or pick_new(kids)    -- (the naughty one: the rascal)
     local uk = unit(ks)
     local side = math.random() < 0.5 and 1 or -1
     local sx = E.free_x(0.15 * W, 0.85 * W)
-    local naughty = math.random() < (el.naughty_chance or 0.15)
     local carrot = math.random() < (el.carrot_chance or 0.7)
     local sling = naughty and thing(el.slingshot) or nil
     local mine, cast = {}, {}
@@ -1253,57 +1254,106 @@ function S.shoenight(el, _, h)
     return a
 end
 
--- ── a naughty kid (a slingshot) meets a Piet with a sack: it shoots a pepernoot at him, he jumps, picks
--- it up and into the sack it goes; off he goes, the sack wriggling (René 2026-12-03)
+-- ── the rascal (René 2026-12-04): a naughty kid (bandit mask, striped jumper) plants himself and keeps
+-- shooting pepernoten with his slingshot - at whoever walks by, or just about; between shots he gloats.
+-- Meanwhile a Piet with a sack (the mail sack from Spain) sneaks up behind him; at the last moment the
+-- rascal turns round - too late: into the sack, carried off wriggling.
 function S.naughty(el, _, h)
     local W, H = E.W(), E.H()
-    local kids = sprites_of(el.kids)
+    local kids = sprites_of(el.rascals or el.kids)
     local ps = sprites_of(el.piets)
     local sack = one_of(el.sack)
-    if #kids == 0 or #ps == 0 or not sack or E.free_ids() < 8 then return nil end
-    local side = math.random() < 0.5 and 1 or -1
+    if #kids == 0 or #ps == 0 or not sack or E.free_ids() < 10 then return nil end
+    local side = math.random() < 0.5 and 1 or -1           -- he comes from -side, shoots towards +side
     local mx = E.free_x(0.3 * W, 0.7 * W)
     local ks, pspr = pick_new(kids), pick_new(ps)
     local uk, up = unit(ks), unit(pspr)
-    local cast = {}
+    local cast, mine = {}, {}
     local a = { el = el, spr = ks, sint = "naughty", director = true }
+    mine[a] = true
     local kid = kid_person(el, ks, side > 0 and -1.5 * uk or W + 1.5 * uk, side)
     kid.hold = one_of(el.slingshot)
-    kid.go({ { clip = "walk", walk_to = mx - side * 1.6 * up }, { clip = "idle", dur = 0.2, face = side } })
-    local piet = person(el, pspr, side > 0 and W + 1.5 * up or -1.5 * up, -side)
-    piet.uncounted, piet.layers, piet.listed = true, 2, true
-    piet.go({ { clip = "walk", walk_to = mx + side * 0.6 * up }, { clip = "idle", dur = 0.2, face = -side } })
-    for _, p in ipairs({ kid, piet }) do if E.add(p, el) then cast[#cast + 1] = p end end
-    if #cast < 2 then for _, p in ipairs(cast) do p.dead = true end return nil end
-    local ph, pt, ev = "come", 0, {}
-    local function at(t, fn) ev[#ev + 1] = { at = t, fn = fn } end
+    kid.go({ { clip = "walk", walk_to = mx }, { clip = "idle", dur = 0.3, face = side } })
+    if E.add(kid, el) then cast[#cast + 1] = kid; mine[kid] = true else return nil end
     local nut = sprite(el.ammo or "pepernoot")
+    local piet
+    local ph, pt, next_shot = "come", 0, 0
+    local shots, n_shots = 0, math.random(range(el.shots, 5))
+
+    -- at someone walking by on his side if there is one, else just out there
+    local function target()
+        local best
+        for _, x in ipairs(E.actors()) do
+            if not mine[x] and not x.dead and x.cx and x.spr and x.spr.clips and (x.cx - kid.x) * side > 0.1 * W
+                and x.cx > 0 and x.cx < W and (not best or math.abs(x.cx - kid.x) < math.abs(best.cx - kid.x)) then
+                best = x
+            end
+        end
+        if best then return best.cx, (best.ground or H) - 1.3 * unit(best.spr) end
+        return kid.x + side * rnd(0.15, 0.45) * W, H - rnd(0.02, 0.1) * H
+    end
+    local function shoot()
+        shots = shots + 1
+        kid.go({ { clip = "give", face = side }, { clip = "idle", dur = 0.2 } })
+        mp.add_timeout(0.45, function()
+            if kid.dead or not nut then return end
+            local tx, ty = target()
+            local x0, y0 = kid.x + side * 0.3 * uk, kid.ground - 1.3 * uk
+            fly(nut, x0, y0, tx, ty, 0.25 + math.abs(tx - x0) / W * 0.6, function()
+                -- off the target, onto the ground
+                local lx = tx + side * rnd(0.01, 0.05) * W
+                fly(nut, tx, ty, lx, H - nut.h / 2, 0.35, function() lay_nut(nut, lx, el) end)
+            end)
+        end)
+        if math.random() < 0.5 then          -- gloats
+            mp.add_timeout(1.0, function() if not kid.dead and ph == "shoot" then kid.go({ { clip = "cheer" }, { clip = "idle", dur = 0.2, face = side } }) end end)
+        end
+    end
+    local function send_piet()
+        piet = person(el, pspr, side > 0 and -1.5 * up or W + 1.5 * up, side)   -- from behind him
+        piet.uncounted, piet.layers, piet.listed = true, 2, true
+        piet.v = piet.v * 0.7                                                    -- (on tiptoe)
+        piet.go({ { clip = "walk", walk_to = kid.x - side * 0.75 * up }, { clip = "idle", dur = 0.2, face = side } })
+        if E.add(piet, el) then cast[#cast + 1] = piet; mine[piet] = true else piet = nil end
+    end
+
     function a.update(dt)
         pt = pt + dt
         if ph == "come" then
-            if not kid.steps[1] and not piet.steps[1] then
-                ph, pt = "act", 0
-                kid.go({ { clip = "give" }, { clip = "idle", dur = 0.3 } })              -- aims, lets go
-                at(0.5, function() if nut then fly(nut, kid.x + side * 0.3 * uk, kid.ground - 1.3 * uk, piet.x, piet.ground - 1.9 * up, 0.35) end end)
-                at(0.9, function() piet.go({ { clip = "hop" }, { clip = "turn_front" }, { clip = "idle", dur = 0.8 }, { clip = "turn_side", face = -side } }) end)
-                at(1.2, function() kid.go({ { clip = "cheer" }, { clip = "idle", dur = 1.5 } }) end)
-                at(3.6, function()
-                    piet.go({ { clip = "walk", walk_to = kid.x + side * 0.7 * up }, { clip = "pick", face = -side, on_start = function()
-                        mp.add_timeout(0.5, function() kid.dead = true; piet.carry, piet.wriggle = sack, true end)
-                    end }, { clip = "idle", dur = 0.6 },
-                    { clip = "walk", walk_to = side > 0 and W + 2 * up or -2 * up, on_end = function() piet.dead = true end } })
-                end)
-            elseif pt > 40 then ph = "go" end
-        elseif ph == "act" then
-            for i = #ev, 1, -1 do local e = ev[i]; if pt >= e.at then table.remove(ev, i); e.fn() end end
-            if #ev == 0 then ph = "go" end
-        else
-            if piet.dead and kid.dead then return false end
+            if not kid.steps[1] then ph, pt, next_shot = "shoot", 0, 0.5 end
+            if pt > 40 then ph = "go" end
+        elseif ph == "shoot" then
+            if pt >= next_shot and not kid.steps[1] then
+                shoot()
+                next_shot = pt + rnd(range(el.shot_gap, 1.6))
+                if shots == n_shots - 2 then send_piet() end
+            end
+            if piet and not piet.steps[1] then
+                ph, pt = "caught", 0
+                kid.go({ { clip = "turn_front" }, { clip = "turn_side", face = -side }, { clip = "idle", dur = 0.6 } })   -- oops
+                piet.go({ { clip = "idle", dur = 0.9 }, { clip = "pick", face = side, on_start = function()
+                    mp.add_timeout(0.5, function() kid.dead = true; piet.carry, piet.wriggle, piet.carry_fixed, piet.carry_back = sack, true, el.sack_fixed, el.sack_back end)
+                end }, { clip = "hop" },
+                { clip = "walk", walk_to = side > 0 and -2 * up or W + 2 * up, on_end = function() piet.dead = true end } })
+            elseif pt > 60 then ph = "go" end
+            if shots > n_shots + 4 and not piet then ph = "go" end      -- (no room for a Piet: off he goes)
+        elseif ph == "caught" then
+            if piet.dead then return false end
             if pt > 40 then piet.dead, kid.dead = true, true end
+        else
+            if not kid.steps[1] or kid.dead then
+                if kid.dead and (not piet or piet.dead) then return false end
+                if not kid.leaving then
+                    kid.leaving = true
+                    kid.go({ { clip = "walk", walk_to = side > 0 and W + 2 * uk or -2 * uk, on_end = function() kid.dead = true end } })
+                    if piet then piet.dead = true end
+                end
+            end
+            if pt > 40 then kid.dead = true; if piet then piet.dead = true end end
         end
         return true, -10000, -10000, 0, false
     end
-    a.leave = function() piet.dead, kid.dead = true, true end
+    a.leave = function() kid.dead = true; if piet then piet.dead = true end end
     return a
 end
 
