@@ -155,6 +155,12 @@ end
 S.lay_nut = lay_nut
 
 -- the engine's performer (a Piet) throws: a handful out of his hand, landing in front of him and to the side
+-- a sprite name, or a list of them to pick from
+local function one_of(v)
+    if type(v) == "table" then v = #v > 0 and v[math.random(#v)] or nil end
+    return v and sprite(v) or nil
+end
+
 -- a kid nobody on screen is already (and not one of `used`): twins look like a glitch
 local function pick_new(list, used)
     local busy = {}
@@ -1065,15 +1071,21 @@ function S.shoenight(el, _, h)
     local function edge(d, u) return d > 0 and W + 2 * u or -2 * u end
 
     -- the shoe on the ground: drawn with what is in it
-    local shoe = { el = { type = "sint_shoe", hz = 4, video_min = el.video_min or 0 }, uncounted = true, layers = 2 }
+    local shoe = { el = { type = "sint_shoe", hz = 4, video_min = el.video_min or 0 }, uncounted = true, layers = 3 }
+    if math.random() < (el.fireplace_chance or 0) then shoe.fire = one_of(el.fireplace) end
     shoe.spr = carrot and pick(shoes) or (thing(el.shoes_plain) or pick(shoes))
     function shoe.update()
         if shoe.dead or now() - (a.seen or now()) > 5 then return false end   -- (its scene is gone)
         local sp = shoe.spr
-        local L = { { spr = sp, frame = 0, variant = side < 0, x = sx - sp.w / 2, y = H - sp.h } }
+        local L = {}
+        if shoe.fire then         -- the shoe stands by the fireplace, in front of it
+            local f = shoe.fire
+            L[#L + 1] = { spr = f, frame = 0, variant = false, x = sx + side * 0.25 * f.w - f.w / 2, y = H - f.h }
+        end
+        L[#L + 1] = { spr = sp, frame = 0, variant = side < 0, x = sx - sp.w / 2, y = H - sp.h }
         if shoe.item then
             local it = shoe.item
-            L[2] = { spr = it, frame = 0, variant = false, x = sx - it.w / 2 + (side > 0 and -0.15 or 0.15) * sp.w, y = H - sp.h * 0.75 - it.h * 0.6 }
+            L[#L + 1] = { spr = it, frame = 0, variant = false, x = sx - it.w / 2 + (side > 0 and -0.15 or 0.15) * sp.w, y = H - sp.h * 0.75 - it.h * 0.6 }
         end
         return true, L
     end
@@ -1186,7 +1198,7 @@ function S.naughty(el, _, h)
     local W, H = E.W(), E.H()
     local kids = sprites_of(el.kids)
     local ps = sprites_of(el.piets)
-    local sack = sprite(el.sack or "")
+    local sack = one_of(el.sack)
     if #kids == 0 or #ps == 0 or not sack or E.free_ids() < 8 then return nil end
     local side = math.random() < 0.5 and 1 or -1
     local mx = E.free_x(0.3 * W, 0.7 * W)
@@ -1195,7 +1207,7 @@ function S.naughty(el, _, h)
     local cast = {}
     local a = { el = el, spr = ks, sint = "naughty", director = true }
     local kid = kid_person(el, ks, side > 0 and -1.5 * uk or W + 1.5 * uk, side)
-    kid.hold = sprite(el.slingshot or "")
+    kid.hold = one_of(el.slingshot)
     kid.go({ { clip = "walk", walk_to = mx - side * 1.6 * up }, { clip = "idle", dur = 0.2, face = side } })
     local piet = person(el, pspr, side > 0 and W + 1.5 * up or -1.5 * up, -side)
     piet.uncounted, piet.layers, piet.listed = true, 2, true
@@ -1267,7 +1279,7 @@ function S.vertrek(el, boat, h)
     local ev = {}
     local function at(t, fn) ev[#ev + 1] = { at = t, fn = fn } end
     local cast = {}
-    local sack = sprite(el.sack or "")
+    local sack = one_of(el.sack)
     local gang = quay_x - dir * 0.2 * ub                      -- where they step aboard
     local function edge(u) return dir > 0 and W + 2 * u or -2 * u end   -- the far side (the town)
 

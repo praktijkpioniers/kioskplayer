@@ -238,21 +238,9 @@
    "file": "../stmaarten/prop/note_3.png",
    "height": 0.035
   },
-  "gift_s": {
-   "file": "presents_b.png",
-   "height": 0.055
-  },
   "candy_s": {
-   "frames": [
-    "pepernoot_0.png",
-    "pepernoot_1.png",
-    "pepernoot_2.png"
-   ],
-   "height": 0.022
-  },
-  "surprise_s": {
-   "file": "chocoletter.png",
-   "height": 0.06
+   "file": "candy_one.png",
+   "height": 0.03
   },
   "piet_e3d": {
    "anim": "anim/piet_e",
@@ -277,14 +265,6 @@
   "shoe_bs": {
    "file": "shoe_b.png",
    "height": 0.06
-  },
-  "sack_s": {
-   "file": "presents_b.png",
-   "height": 0.07
-  },
-  "sack_ss": {
-   "file": "presents_b.png",
-   "height": 0.04
   },
   "choco_tiny": {
    "file": "chocoletter.png",
@@ -313,6 +293,146 @@
   "kid_m17": {
    "anim": "../stmaarten/anim/kid_17",
    "unit": 0.08
+  },
+  "candy_pile": {
+   "file": "candy.png",
+   "height": 0.04
+  },
+  "g_gift_a": {
+   "file": "gift_a.png",
+   "height": 0.055
+  },
+  "g_gift_b": {
+   "file": "gift_b.png",
+   "height": 0.055
+  },
+  "g_gift_c": {
+   "file": "gift_c.png",
+   "height": 0.055
+  },
+  "g_gift_c_2": {
+   "file": "gift_c_2.png",
+   "height": 0.055
+  },
+  "g_toy_bear": {
+   "file": "toy_bear.png",
+   "height": 0.06
+  },
+  "g_toy_car": {
+   "file": "toy_car.png",
+   "height": 0.045
+  },
+  "g_toy_doll": {
+   "file": "toy_doll.png",
+   "height": 0.06
+  },
+  "p_package_box": {
+   "file": "package_box.png",
+   "height": 0.05
+  },
+  "p_package_box_2": {
+   "file": "package_box_2.png",
+   "height": 0.05
+  },
+  "p_package_long": {
+   "file": "package_long.png",
+   "height": 0.05
+  },
+  "p_package_long_2": {
+   "file": "package_long_2.png",
+   "height": 0.05
+  },
+  "p_package_long_3": {
+   "file": "package_long_3.png",
+   "height": 0.05
+  },
+  "p_package_odd": {
+   "file": "package_odd.png",
+   "height": 0.05
+  },
+  "p_package_odd_2": {
+   "file": "package_odd_2.png",
+   "height": 0.05
+  },
+  "p_package_odd_3": {
+   "file": "package_odd_3.png",
+   "height": 0.05
+  },
+  "p_package_odd_4": {
+   "file": "package_odd_4.png",
+   "height": 0.05
+  },
+  "p_package_round": {
+   "file": "package_round.png",
+   "height": 0.05
+  },
+  "p_package_round_2": {
+   "file": "package_round_2.png",
+   "height": 0.05
+  },
+  "p_package_round_3": {
+   "file": "package_round_3.png",
+   "height": 0.05
+  },
+  "poem_s": {
+   "file": "poem.png",
+   "height": 0.035
+  },
+  "poem_bs": {
+   "file": "poem_b.png",
+   "height": 0.035
+  },
+  "sack_0": {
+   "file": "sack_full.png",
+   "height": 0.075
+  },
+  "sack_ss0": {
+   "file": "sack_full.png",
+   "height": 0.045
+  },
+  "sack_1": {
+   "file": "sack_full_2.png",
+   "height": 0.075
+  },
+  "sack_ss1": {
+   "file": "sack_full_2.png",
+   "height": 0.045
+  },
+  "sack_2": {
+   "file": "sack_full_3.png",
+   "height": 0.075
+  },
+  "sack_ss2": {
+   "file": "sack_full_3.png",
+   "height": 0.045
+  },
+  "shoe_e": {
+   "file": "shoe_empty.png",
+   "height": 0.05
+  },
+  "shoe_eb": {
+   "file": "shoe_empty_b.png",
+   "height": 0.045
+  },
+  "slingshot_s": {
+   "file": "slingshot.png",
+   "height": 0.035
+  },
+  "fireplace_s": {
+   "file": "fireplace.png",
+   "height": 0.16
+  },
+  "load_crate": {
+   "file": "orange_crate.png",
+   "height": 0.075
+  },
+  "load_g0": {
+   "file": "gift_a.png",
+   "height": 0.075
+  },
+  "load_g1": {
+   "file": "gift_c.png",
+   "height": 0.075
   }
  },
  "elements": [
@@ -917,8 +1037,13 @@
     "sint3d"
    ],
    "gifts": [
-    "gift_s",
-    "gift_s",
+    "g_gift_a",
+    "g_gift_b",
+    "g_gift_c",
+    "g_gift_c_2",
+    "g_toy_bear",
+    "g_toy_car",
+    "g_toy_doll",
     "chocoletter_s"
    ],
    "gift_chance": 0.5,
@@ -977,9 +1102,23 @@
    ],
    "_doc": "two kids swap a surprise (a crafted present), a poem scroll pops out (René 2026-12-03)",
    "surprises": [
-    "surprise_s"
+    "p_package_box",
+    "p_package_box_2",
+    "p_package_long",
+    "p_package_long_2",
+    "p_package_long_3",
+    "p_package_odd",
+    "p_package_odd_2",
+    "p_package_odd_3",
+    "p_package_odd_4",
+    "p_package_round",
+    "p_package_round_2",
+    "p_package_round_3"
    ],
-   "poems": [],
+   "poems": [
+    "poem_s",
+    "poem_bs"
+   ],
    "min": 2,
    "full": 8,
    "every": [
@@ -1020,11 +1159,20 @@
     "shoe_s",
     "shoe_bs"
    ],
-   "shoes_plain": [],
+   "shoes_plain": [
+    "shoe_e",
+    "shoe_eb"
+   ],
    "gifts": [
-    "candy_s",
-    "gift_s",
-    "chocoletter_s"
+    "candy_pile",
+    "chocoletter_s",
+    "g_gift_a",
+    "g_gift_b",
+    "g_gift_c",
+    "g_gift_c_2",
+    "g_toy_bear",
+    "g_toy_car",
+    "g_toy_doll"
    ],
    "piets": [
     "piet3d",
@@ -1039,7 +1187,9 @@
    "horse_chance": 0.6,
    "carrot_chance": 0.7,
    "naughty_chance": 0.15,
-   "slingshot": [],
+   "slingshot": [
+    "slingshot_s"
+   ],
    "gap": [
     8,
     20
@@ -1060,7 +1210,9 @@
    ],
    "not_events": [
     "sinterklaas-intocht"
-   ]
+   ],
+   "fireplace": "fireplace_s",
+   "fireplace_chance": 0.6
   },
   {
    "_doc": "a naughty kid shoots a pepernoot at a Piet with a sack: into the sack it goes, carried off wriggling (René 2026-12-03)",
@@ -1090,8 +1242,12 @@
     "piet_e3d",
     "piet_g3d"
    ],
-   "sack": "sack_s",
-   "slingshot": "",
+   "sack": [
+    "sack_0",
+    "sack_1",
+    "sack_2"
+   ],
+   "slingshot": "slingshot_s",
    "ammo": "pepernoot",
    "sprite": "kid_m00",
    "room_unique": false,
@@ -1154,7 +1310,11 @@
     "kid_s9"
    ],
    "sint": "sint_s",
-   "sack": "sack_ss",
+   "sack": [
+    "sack_ss0",
+    "sack_ss1",
+    "sack_ss2"
+   ],
    "sacks": [
     2,
     4
@@ -1183,8 +1343,11 @@
     "piet_g3d"
    ],
    "loads": [
+    "load_crate",
+    "load_crate",
     "load_presents",
-    "load_presents2"
+    "load_g0",
+    "load_g1"
    ],
    "porters": [
     2,
