@@ -1,5 +1,5 @@
 {
- "_doc": "Sinterklaas. KayKit Adventurers (CC0, Kay Lousberg), see vampire.json. The Mage with his own head (friendly brows, white hair) and no hat: a red robe with gold trim and a dark red belt, a red cape, white gloves and hem, a full white beard and moustache (props), a red mitre with a gold band and cross (props), the Mage's staff in gold as his crozier, held upright in his right hand in every clip (hold from Unarmed_Idle, the arm turned out a little so it doesn't cover his face). wave: Cheer with the free hand; nod: Use_Item.",
+ "_doc": "Sinterklaas. KayKit Adventurers (CC0, Kay Lousberg), see vampire.json. The Mage with his own head (friendly brows, white hair) and no hat: a red robe with gold trim and a dark red belt, a red cape, white gloves and hem, a full white beard and moustache (props), a red mitre with a gold band and cross (props), the Mage's staff in gold as his crozier, held upright in his right hand in every clip (hold from Unarmed_Idle, the arm turned out a little so it doesn't cover his face). wave: Cheer with the free hand; nod: Use_Item. 2026-12-04 (Ren\u00e9: his face matters more than the staff): walking turned a little towards us (yaw 60) with the crozier upright behind him; standing, it is held out to his side.",
  "model": "../models/kaykit-adventurers/addons/kaykit_character_pack_adventures/Characters/gltf/Mage.glb",
  "parts": [],
  "hide": [
@@ -153,7 +153,7 @@
  "clips": {
   "walk": {
    "action": "Walking_A",
-   "yaw": 90,
+   "yaw": 60,
    "loop": true,
    "stride": "auto",
    "step": 2,
@@ -171,8 +171,8 @@
    "turn": {
     "upperarm.r": [
      0,
-     0,
-     -25
+     55,
+     -35
     ]
    }
   },
@@ -193,16 +193,16 @@
    },
    "turn": {
     "upperarm.r": [
+     -30,
      0,
-     0,
-     -25
+     -30
     ]
    }
   },
   "turn_front": {
    "action": "Idle",
    "yaw": [
-    90,
+    60,
     15
    ],
    "frames": 6,
@@ -218,9 +218,9 @@
    },
    "turn": {
     "upperarm.r": [
+     -30,
      0,
-     0,
-     -25
+     -30
     ]
    }
   },
@@ -228,7 +228,7 @@
    "action": "Idle",
    "yaw": [
     15,
-    90
+    60
    ],
    "frames": 6,
    "hold": {
@@ -243,9 +243,9 @@
    },
    "turn": {
     "upperarm.r": [
+     -30,
      0,
-     0,
-     -25
+     -30
     ]
    }
   },
@@ -265,9 +265,9 @@
    },
    "turn": {
     "upperarm.r": [
+     -30,
      0,
-     0,
-     -25
+     -30
     ]
    }
   },
@@ -287,9 +287,9 @@
    },
    "turn": {
     "upperarm.r": [
+     -30,
      0,
-     0,
-     -25
+     -30
     ]
    }
   }
