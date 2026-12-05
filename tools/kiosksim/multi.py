@@ -17,6 +17,7 @@ between them), --no-wrap: the last one's right edge leads nowhere.
 Keys go to one window: python3 tools/kiosksim/multi.py key <i> <key> ...   (b = a flyer now)
 Screenshot of the whole row:   python3 tools/kiosksim/multi.py shot <file.png>
 Windows: /tmp/kiosksim/k<i>/ (socket, log). Ctrl+C closes them all.
+$KIOSKSIM_EVENT: a day of the theme (sinterklaas-pakjesavond...), as drive.py.
 """
 import argparse
 import json
@@ -115,7 +116,8 @@ class Kiosk:
             if w and h:
                 break
             time.sleep(0.1)
-        man = themes.build_manifest(os.environ.get("KIOSKSIM_THEME", "halloween"), level, w, h)
+        man = themes.build_manifest(os.environ.get("KIOSKSIM_THEME", "halloween"), level, w, h,
+                                    event=os.environ.get("KIOSKSIM_EVENT", ""))
         wm = themes.build_watermark({"watermark_image": "themes/watermark/default.png"}, h)
         self.cmd("script-message", "watermark", json.dumps(wm))
         self.room.announce()
