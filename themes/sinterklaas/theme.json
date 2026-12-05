@@ -468,11 +468,11 @@
   },
   "bicycle_omafiets": {
    "file": "bicycle2.png",
-   "height": 0.1
+   "height": 0.19
   },
   "bicycle_red": {
    "file": "bicycle_red.png",
-   "height": 0.09
+   "height": 0.17
   },
   "school_a": {
    "file": "school.png",
@@ -1459,6 +1459,40 @@
     "piet",
     "walker",
     "scenes"
+   ],
+   "not_events": [
+    "sinterklaas-intocht",
+    "sinterklaas-vertrek"
+   ]
+  },
+  {
+   "_doc": "Fietspiet (René gag 6), for now pushing his bike (a flat tyre); no riding clip yet",
+   "type": "fiets",
+   "sprite": "piet3d",
+   "piets": [
+    "piet3d",
+    "piet_b3d",
+    "piet_c3d",
+    "piet_d3d",
+    "piet_e3d",
+    "piet_f3d",
+    "piet_g3d"
+   ],
+   "bikes": [
+    "bicycle_omafiets",
+    "bicycle_red"
+   ],
+   "min": 4,
+   "full": 8,
+   "every": [
+    600,
+    1200
+   ],
+   "max_active": 1,
+   "video_min": 7,
+   "group": [
+    "piet",
+    "walker"
    ],
    "not_events": [
     "sinterklaas-intocht",

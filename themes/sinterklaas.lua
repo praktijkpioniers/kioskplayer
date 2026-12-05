@@ -228,6 +228,10 @@ local function person(el, spr, x, dir, ground)
             end
             return true, { { spr = c, frame = 0, variant = a.dir < 0 and not a.carry_fixed, x = cx - c.w / 2, y = y - 1.45 * u - c.h * 0.55 - math.abs(wr) }, l }
         end
+        if a.bike then          -- pushing his bike: on the ground beside him, front wheel ahead
+            local u, bk = unit(a.spr), a.bike
+            return true, { l, { spr = bk, frame = 0, variant = a.dir < 0, x = a.x + a.dir * (a.bike_ahead or 0.45) * u - bk.w / 2, y = y - bk.h } }
+        end
         if a.listed then return true, { l } end     -- (added with layers for a carried sack: always a list)
         return true, l.x, l.y, l.frame, l.variant
     end
@@ -1357,6 +1361,35 @@ function S.naughty(el, _, h)
     return a
 end
 
+-- ── Fietspiet (René's gag 6), for now on foot: a Piet pushes his bicycle across - a flat tyre; halfway he
+-- stops, crouches by the front wheel, has a look, and pushes on. (Riding: needs a riding clip baked.)
+function S.fiets(el, _, h)
+    local W, H = E.W(), E.H()
+    local ps = sprites_of(el.piets)
+    local bike = one_of(el.bikes)
+    if #ps == 0 or not bike or E.free_ids() < 6 then return nil end
+    local pspr = pick_new(ps)
+    local up = unit(pspr)
+    local d = math.random() < 0.5 and 1 or -1
+    local p = person(el, pspr, d > 0 and -2 * up or W + 2 * up, d)
+    p.uncounted, p.layers, p.listed, p.bike = true, 2, true, bike
+    p.v = p.v * 0.8
+    local mid = E.free_x(0.35 * W, 0.65 * W)
+    p.go({ { clip = "walk", walk_to = mid }, { clip = "idle", dur = 0.6 },
+           { clip = "turn_front" }, { clip = "idle", dur = 0.8 }, { clip = "turn_side", face = d },
+           { clip = "pick" }, { clip = "idle", dur = 1.2 }, { clip = "pick" },
+           { clip = "walk", walk_to = d > 0 and W + 2 * up or -2 * up, on_end = function() p.dead = true end } })
+    if not E.add(p, el) then return nil end
+    local a = { el = el, spr = pspr, sint = "fiets", director = true }
+    local t0 = now()
+    function a.update()
+        if p.dead or now() - t0 > 120 then p.dead = true; return false end
+        return true, -10000, -10000, 0, false
+    end
+    a.leave = function() p.dead = true end
+    return a
+end
+
 -- ── Sunday 12-06: the departure (René 2026-12-03) ───────────────────────────
 -- The empty steamboat sails in and moors; the crowd on the quay. Pieten carry sacks aboard, one naughty
 -- kid in each (the sack wriggles); now and then one wriggles free and runs off, its Piet after it, back a
@@ -1587,6 +1620,8 @@ function S.install(api)
     E.spawn.naughty = S.naughty
     E.spawn.vertrek = S.vertrek
     E.spawn.levering = S.levering
+    E.spawn.fiets = S.fiets
+    mp.add_forced_key_binding("Ctrl+F7", "sint-fiets", function() force("fiets") end)
     mp.add_forced_key_binding("Alt+F8", "sint-levering", function() force("levering") end)
     mp.add_forced_key_binding("Ctrl+F8", "sint-vertrek", function() force("vertrek") end)
     mp.add_forced_key_binding("Ctrl+F9", "sint-shoenight", function() force("shoenight") end)
