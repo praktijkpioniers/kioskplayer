@@ -54,7 +54,8 @@ def asserts() -> None:
     check("2026-11-14", "sinterklaas-intocht", 6)
     check("2026-11-15", "sinterklaas")
     check("2026-12-05", "sinterklaas-pakjesavond", 8)
-    check("2026-12-06", "christmas")
+    check("2026-12-06", "sinterklaas-vertrek", 6)        # René 2026-12-03: Sunday, Sint leaves
+    check("2026-12-07", "christmas")
     check("2026-12-24", "christmas", 8)
     check("2026-12-31", "newyear", 8)
     check("2027-01-01", "newyear", 8)
