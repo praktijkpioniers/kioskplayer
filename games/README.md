@@ -59,8 +59,9 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   Dwingeloo), find an alien probe behind the Moon (primes), take its quantum line to planet Ooglo
   354 light years away and look through their telescope at the Earth as it was today minus 354
   years (2026: 1672, the Waterlinie). Nobody playing: a trailer. Playing: two-button choices that
-  never fail (a poor choice gets a remark and the story works round it). Facts: light speed,
-  entanglement (and that messaging with it is the made-up part), the Wow! signal, the 1672 coast
+  never fail (a poor choice gets a remark and the story works round it). The lesson: a world
+  354 light years away sees the Earth of 354 years ago - right now (the quantum line is the
+  sci-fi that lets us look over Ziezo's shoulder). Also the Wow! signal, the 1672 coast
   (Zuiderzee, no Flevoland), an almanac per month of 1672-1674 (to check with the museum).
   Globe from Natural Earth (`tools/retroscoop_world.py` -> `retroscoop_world.lua`); paintings
   from homeAI (`ART_SPEC=games/art/retroscoop_art.json tools/pinball_art.py request|fetch`),
