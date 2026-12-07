@@ -51,6 +51,7 @@ CONTROL_MAGIC = b"CONFIG_CHANGED\n"
 import mlang
 import roombus
 import tagreader
+from gamemode import GameMode
 from themes import ENGINE_LUA, ThemeController, ThemeRoom
 
 # GPIO optional (PC dev mode)
@@ -187,8 +188,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
     # language, here on the screen without asking the registry: {"0004123456": "themes:toggle", ...}.
     # Actions: themes:on, themes:off, themes:toggle (seasonal theming; shared with the room like the
-    # web page's theme settings). The registry may answer {"action": ...} for a staff tag too.
+    # web page's theme settings); games (the screen as an arcade: each read the next game, after
+    # the last back to normal), game:<name> (that game). The registry may answer {"action": ...}
+    # for a staff tag too.
     "admin_tags": {},
+    # game mode (gamemode.py, games/*.lua): which games an admin "games" tag cycles through, back
+    # to normal after games_timeout_s without a press (or both buttons held 3 s); games_keys: which
+    # GPIO button is the game's LEFT and which its RIGHT. A visitor's tag always ends a game.
+    "games_dir": "./games",
+    "games": ["breakout", "snake", "invasie"],
+    "games_timeout_s": 120.0,
+    "games_keys": {"subtitle": "LEFT", "play": "RIGHT"},
     # the museum's tag registry (track, see the langphone design): a tag not in rfid_tags is looked
     # up as GET <url>/<10-digit tag> -> {"lang": .., "fallback": ..} (404 = unknown). "" = off.
     # The visitor paired the wristband at the language phone; fallback is played when this video
@@ -891,6 +901,7 @@ class App:
             log=log,
         )
         self.themes.configure(cfg)
+        self.games = GameMode(self.renderer.ipc, cfg, log=log, base=Path(__file__).resolve().parent)
 
         self.room_bus: Optional[roombus.Bus] = None
         self.room: Optional[roombus.SharedState] = None
@@ -1298,6 +1309,14 @@ class App:
 
     def _admin_action(self, action: str, tag: str) -> None:
         """A staff tag: change a setting here (and in the room) and say so on the screen."""
+        if action == "games" or action.startswith("game:"):
+            name = action.split(":", 1)[1] if ":" in action else self.games.next_name()
+            log(f"ADMIN {tag}: {action} -> {name or 'games off'}")
+            if name:
+                self.enter_game(name)
+            elif self.state == "GAME":
+                self.leave_game()
+            return
         if action not in self.ADMIN_ACTIONS:
             log(f"ADMIN {tag}: unknown action {action!r}")
             return
@@ -1395,6 +1414,8 @@ class App:
             self._note_tag(tag, info, f"admin {action}")
             self._admin_action(action, tag)
             return
+        if self.state == "GAME":
+            self.leave_game()                 # a visitor's tag: the screen is theirs again
         lang = self.rfid_tags.get(self.tag_key(tag))
         if reg is not None:
             lang = self._pick_lang(reg["lang"], reg["fallback"]) or None
@@ -1947,6 +1968,30 @@ class App:
         self.renderer.load_idle(self._bg_path(), force=True)
         self._render_idle()
 
+    def enter_game(self, name: str) -> None:
+        """The screen as an arcade: the video stops, the game draws over a paused backdrop."""
+        if self.state != "GAME":
+            if self.state == "SLEEP":
+                self._wake_display()
+            self._set_state("GAME")           # (themes: hidden)
+            try:
+                self.renderer.ipc.command("osd-overlay", 99, "ass-events", "", 1)
+                self.renderer.ipc.show_text("", 1)
+            except Exception:
+                pass
+            self.renderer.load_idle(self._bg_path(), force=True)
+        if not self.games.start(name):
+            self.leave_game()
+
+    def leave_game(self) -> None:
+        self.games.stop()
+        if self.state == "GAME":
+            try:
+                self.renderer.ipc.set_property("pause", False)
+            except Exception:
+                pass
+            self.enter_idle()
+
     def enter_passkey(self) -> None:
         self._set_state("PASSKEY")
         self.passkey_buf = ""
@@ -2435,8 +2480,10 @@ class App:
 
             et = ev.get("event")
 
-            if et == "client-message":            # script-message from the theme engine
-                self.themes.message(ev.get("args") or [])
+            if et == "client-message":            # script-message from the theme engine or a game
+                args = ev.get("args") or []
+                if not self.games.message(args):
+                    self.themes.message(args)
                 continue
 
             # ─────────────────────────────────────────────────────────────
@@ -2593,6 +2640,7 @@ class App:
         self.renderer.load_idle(self._bg_path(), force=True)
 
         self.themes.configure(new_cfg)
+        self.games.configure(new_cfg)
         # theme settings changed here (webcontrol): the whole room follows
         if self._themes_shared() and themes_settings(new_cfg) != themes_before:
             try:
@@ -2649,6 +2697,10 @@ class App:
 
                     if ev.kind == "config":
                         self._handle_config_changed()
+
+                    elif self.state == "GAME":   # the buttons are the game's
+                        side = "subtitle" if ev.kind.startswith("sub_") else "play"
+                        self.games.button(side, ev.kind.endswith("down"), ev.t)
 
                     elif ev.kind == "down":
                         self._handle_button_down(ev.t)
@@ -2715,6 +2767,9 @@ class App:
 
                 if not self._mpv_frozen and not self._mpv_killed:
                     self.themes.tick(now)
+
+                if self.state == "GAME" and not self.games.tick(time.time()):
+                    self.leave_game()
 
                 if self.state == "PASSKEY":
                     t_last = self.passkey_last_input_t or self.passkey_started_t or now

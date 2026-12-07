@@ -185,6 +185,7 @@ local function update(dt)
             G.lives = G.lives - 1
             if G.lives <= 0 then
                 G.state, G.over_t = "over", t
+                if not G.auto then A.report("result", { game = "breakout", score = G.score, level = G.level }) end
             else
                 serve()
                 G.state = "serve"

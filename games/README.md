@@ -101,6 +101,21 @@ Frames that really reach the screen (x11grab at 60 fps, unique frames counted):
   with `script-message`; what the game sends with `mp.commandv("script-message", ...)` arrives at
   the player's IPC connection as a `client-message` event. Tested both ways.
 
+### In the player: game mode (gamemode.py)
+
+A staff tag switches a screen into an arcade:
+
+    "admin_tags": {"0008215582": "games"}        each read: the next game, after the last: back to normal
+    "admin_tags": {"0008215583": "game:snake"}   straight to that game
+
+The tag registry can answer `{"action": "games"}` for a tag as well (that hook already existed).
+In game mode the video stops, the backdrop is paused (60 fps), themes are hidden, and the two GPIO
+buttons go to the game as keydown/keyup (`games_keys`: subtitle = LEFT, play = RIGHT).
+Back to normal: the same tag after the last game, `games_timeout_s` (120) without a press, both
+buttons held 3 s, or **any visitor's tag** (the screen is theirs; their language is then chosen).
+The game says `game-started` and `game-result {...}` (logged now; later: per tag to a server).
+Test: `python3 tools/e2e_games.py <repo> <empty dir>` (real mpv, no display needed).
+
 ### 'Cloud' / personalised content: what it would take
 
 The Python player stays in charge; the game only draws and reads buttons.

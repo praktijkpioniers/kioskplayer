@@ -83,7 +83,10 @@ local function step()
     if not free(nx, ny) then
         if G.grow == 0 then G.occ[key(tail.x, tail.y)] = true end
         G.state, G.over_t = "over", A.now()
-        if not G.auto then G.best = math.max(G.best, G.score) end
+        if not G.auto then
+            G.best = math.max(G.best, G.score)
+            A.report("result", { game = "snake", score = G.score, length = #G.body })
+        end
         return
     end
     table.insert(G.body, 1, { x = nx, y = ny })

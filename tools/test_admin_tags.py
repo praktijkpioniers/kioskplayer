@@ -25,6 +25,7 @@ def app(cfg, room=True):
     a.renderer, a.themes = Renderer(), Themes()
     a.room = Room() if room else None
     a.room_bus = None
+    a.state = "IDLE"
     a.rfid_tags = a._load_rfid_tags(a.cfg)
     a.admin_tags = a._load_admin_tags(a.cfg)
     a.rfid_state_dir = tmp

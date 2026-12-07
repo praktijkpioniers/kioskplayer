@@ -190,7 +190,10 @@ local function update(dt)
             end
             if G.fy + (bottom - 1) * RH + ALIEN_H >= CANNON_Y then
                 G.state, G.over_t = "over", t
-                if not G.auto then G.best = math.max(G.best, G.score) end
+                if not G.auto then
+                    G.best = math.max(G.best, G.score)
+                    A.report("result", { game = "invasie", score = G.score, wave = G.wave })
+                end
             end
         end
         -- bombs: from the lowest alien of a random column
@@ -255,7 +258,10 @@ local function update(dt)
             G.bombs = {}
             if G.lives <= 0 then
                 G.state, G.over_t = "over", t
-                if not G.auto then G.best = math.max(G.best, G.score) end
+                if not G.auto then
+                    G.best = math.max(G.best, G.score)
+                    A.report("result", { game = "invasie", score = G.score, wave = G.wave })
+                end
             end
             break
         end

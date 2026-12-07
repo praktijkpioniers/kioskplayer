@@ -13,8 +13,12 @@
 -- Errors: update/draw/press run under pcall; an error is logged, shown, and the game restarts
 -- (game.reset) instead of the script dying.
 -- Meter: F toggles fps / cost / object count; "stats ..." goes to the log every 5 s.
+-- In the player (gamemode.py): script-message game-stop ends the game (drawing, keys, the script);
+-- A.report("result", {...}) sends script-message game-result <json> to the player.
+-- Backdrop: a full-screen fill under the game (game.backdrop "RRGGBB", false = none).
 local mp = require "mp"
 local msg = require "mp.msg"
+local utils = require "mp.utils"
 
 local A = { W = 1920, H = 1080, held = { left = false, right = false } }
 
@@ -73,6 +77,12 @@ function A.pixels(rows, p)
     return table.concat(out)
 end
 
+-- tell the player something (a result: score, level ...)
+function A.report(kind, t)
+    local js = utils.format_json(t)
+    if js then mp.commandv("script-message", "game-" .. kind, js) end
+end
+
 -- a blinking "press a button" line for the attract mode
 function A.attract_text(out, y)
     if math.floor(mp.get_time() * 1.5) % 2 == 0 then
@@ -101,6 +111,7 @@ function A.run(game)
         if not ok then fail("update", e) end
         local t1 = mp.get_time()
         local out = {}
+        if game.backdrop ~= false then out[1] = A.shape(game.backdrop or "101018", A.rect(0, 0, A.W, A.H)) end
         A.objects = 0
         ok, e = pcall(game.draw, out)
         if not ok then fail("draw", e); out = {} end
@@ -143,14 +154,27 @@ function A.run(game)
         end
     end
     local p = game.name .. "-"
-    for _, k in ipairs({ "LEFT", "a" }) do mp.add_forced_key_binding(k, p .. "left-" .. k, button("left"), { complex = true }) end
-    for _, k in ipairs({ "RIGHT", "l" }) do mp.add_forced_key_binding(k, p .. "right-" .. k, button("right"), { complex = true }) end
-    mp.add_forced_key_binding("f", p .. "meter", function() meter = not meter end)
+    local bound = {}
+    local function bind(k, name, fn, opts)
+        mp.add_forced_key_binding(k, name, fn, opts)
+        bound[#bound + 1] = name
+    end
+    for _, k in ipairs({ "LEFT", "a" }) do bind(k, p .. "left-" .. k, button("left"), { complex = true }) end
+    for _, k in ipairs({ "RIGHT", "l" }) do bind(k, p .. "right-" .. k, button("right"), { complex = true }) end
+    bind("f", p .. "meter", function() meter = not meter end)
     mp.register_script_message(game.name .. "-meter", function(v) meter = v ~= "off" end)
 
     math.randomseed(os.time())
     if game.reset then game.reset() end
-    mp.add_periodic_timer(1 / 60, tick)
+    local timer = mp.add_periodic_timer(1 / 60, tick)
+    A.report("started", { game = game.name })
+    mp.register_script_message("game-stop", function()
+        timer:kill()
+        for _, name in ipairs(bound) do mp.remove_key_binding(name) end
+        ov:remove()
+        msg.info(game.name .. " stopped")
+        mp.keep_running = false                    -- the script ends here
+    end)
 end
 
 return A
