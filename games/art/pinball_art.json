@@ -1,0 +1,276 @@
+{
+ "project": "kiosk-pinball",
+ "model": "flux2-klein",
+ "items": [
+  {
+   "name": "verkeer_playfield",
+   "prompt": "a scene, theme rush hour: a Dutch motorway with lane markings, cars and trucks queued bumper to bumper along the edges, road signs, orange evening light, full-bleed illustration filling the whole image edge to edge, no frame, no machine, no cabinet, children's book illustration, colourful, soft shading, seen from straight above, flat top-down view, no text, no letters, no numbers, calm low-detail area in the middle",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "verkeer_panel",
+   "prompt": "rush hour: an endless traffic jam on a Dutch motorway at sunset, grumpy drivers honking, a flashing speed camera, full-bleed illustration filling the whole image edge to edge, no frame, no border, no screen, no machine, cartoon, colourful, soft shading, portrait format, no text, no letters, no numbers",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "verkeer_trafficlight",
+   "prompt": "a traffic light seen from the front, red orange and green lamps, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "verkeer_car",
+   "prompt": "a small red car seen from straight above, top-down view, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "verkeer_speedcam",
+   "prompt": "a grey speed camera box on a short pole, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "verkeer_cone",
+   "prompt": "an orange traffic cone with white reflective stripes, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "verkeer_roundabout",
+   "prompt": "a round blue roundabout road sign with three white arrows in a circle, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "winter_playfield",
+   "prompt": "a scene, theme harsh winter weather: snowy fields, a frozen ditch with ice, snow drifts, footprints, bare trees at the edges, light blue and white, full-bleed illustration filling the whole image edge to edge, no frame, no machine, no cabinet, children's book illustration, colourful, soft shading, seen from straight above, flat top-down view, no text, no letters, no numbers, calm low-detail area in the middle",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "winter_panel",
+   "prompt": "winter storm: people slipping on the ice, a yellow gritting truck spreading salt, a snowman losing his hat in the wind, full-bleed illustration filling the whole image edge to edge, no frame, no border, no screen, no machine, cartoon, colourful, soft shading, portrait format, no text, no letters, no numbers",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "winter_snowman",
+   "prompt": "a cheerful snowman with a carrot nose, a scarf and a top hat, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "winter_snowball",
+   "prompt": "a big round snowball, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "winter_icicles",
+   "prompt": "a row of hanging icicles, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "winter_gritter",
+   "prompt": "a yellow gritting truck seen from straight above, top-down view, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "winter_cloud",
+   "prompt": "a dark grey storm cloud with a cheeky face blowing wind, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "kerst_playfield",
+   "prompt": "a scene, theme Christmas: a cosy snowy Christmas night, wrapped presents and candy canes along the edges, golden stars, warm lights, deep green and red, full-bleed illustration filling the whole image edge to edge, no frame, no machine, no cabinet, children's book illustration, colourful, soft shading, seen from straight above, flat top-down view, no text, no letters, no numbers, calm low-detail area in the middle",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "kerst_panel",
+   "prompt": "Christmas: a sleigh full of presents pulled by reindeer flying over snowy Dutch rooftops, stars, full-bleed illustration filling the whole image edge to edge, no frame, no border, no screen, no machine, cartoon, colourful, soft shading, portrait format, no text, no letters, no numbers",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "kerst_bauble",
+   "prompt": "a shiny round Christmas bauble ornament with a silver cap, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 4
+  },
+  {
+   "name": "kerst_tree",
+   "prompt": "a small decorated Christmas tree with a star on top, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "kerst_present",
+   "prompt": "a wrapped Christmas present with a big bow, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "kerst_sleigh",
+   "prompt": "a red sleigh full of presents seen from straight above, top-down view, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "kerst_chimney",
+   "prompt": "a brick chimney on a snowy roof with presents sticking out, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "kerstdief_playfield",
+   "prompt": "a scene, theme a sneaky thief on Christmas Eve: snowy village rooftops at night, chimneys, a big moon, footprints in the snow, dropped presents, dark blue and purple, full-bleed illustration filling the whole image edge to edge, no frame, no machine, no cabinet, children's book illustration, colourful, soft shading, seen from straight above, flat top-down view, no text, no letters, no numbers, calm low-detail area in the middle",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "kerstdief_panel",
+   "prompt": "a small sneaky masked burglar in a dark coat and a red and white striped scarf tiptoeing over snowy rooftops at night with a huge sack of stolen Christmas presents, moonlight, full-bleed illustration filling the whole image edge to edge, no frame, no border, no screen, no machine, cartoon, colourful, soft shading, portrait format, no text, no letters, no numbers",
+   "size": [
+    768,
+    1296
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "kerstdief_thief",
+   "prompt": "a small sneaky human burglar with a black eye mask, dark coat, red and white striped scarf and a woolly hat, tiptoeing, carrying a big brown sack over his shoulder, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 4
+  },
+  {
+   "name": "kerstdief_sack",
+   "prompt": "a big brown sack bulging with stolen Christmas presents, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "kerstdief_house",
+   "prompt": "a small snowy Dutch house with a lit window and a chimney, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  },
+  {
+   "name": "kerstdief_lantern",
+   "prompt": "an old street lantern glowing warmly in the snow, cute cartoon sticker, chunky 3D-cartoon look, thick dark outline, saturated colours with soft shading, warm and friendly, centred, whole object visible, isolated on a plain white background",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": true,
+   "seeds": 2
+  }
+ ]
+}

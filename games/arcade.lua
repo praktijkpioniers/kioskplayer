@@ -16,6 +16,7 @@
 -- In the player (gamemode.py): script-message game-stop ends the game (drawing, keys, the script);
 -- A.report("result", {...}) sends script-message game-result <json> to the player.
 -- Backdrop: a full-screen fill under the game (game.backdrop "RRGGBB", false = none).
+-- game.stop(): called on game-stop, for the game's own cleanup (overlay-add sprites).
 local mp = require "mp"
 local msg = require "mp.msg"
 local utils = require "mp.utils"
@@ -200,6 +201,7 @@ function A.run(game)
     A.report("started", { game = game.name })
     mp.register_script_message("game-stop", function()
         timer:kill()
+        if game.stop then pcall(game.stop) end             -- the game's own cleanup (sprites)
         for _, name in ipairs(bound) do mp.remove_key_binding(name) end
         ov:remove()
         msg.info(game.name .. " stopped")

@@ -1,107 +1,144 @@
--- pinball.lua: a 2D pinball table for mpv (module). The table stands full height in the middle of
--- the screen, the panels left and right hold score, balls, bonus, high scores and messages.
--- Two buttons: the left and the right flipper (hold). A ball is launched by itself, or sooner with
--- a press. Themes (pinball_themes.lua) give the look, the words and one twist each; a game file
--- is just:   require("pinball").run(require("pinball_themes").winter)
+-- pinball.lua: a 2D pinball engine for mpv (module). The table (games/tables/<key>.json, built by
+-- tools/pinball_layout.py) stands full height in the middle of the screen; the panels left and
+-- right hold score, balls, bonus, high scores and messages. A theme (pinball_themes.lua) gives the
+-- words, the look and the rules on top: hooks per element id or type.
+--   require("pinball").run(require("pinball_themes").winter)
 --
--- Physics: table coordinates (640 x 1080, y down), gravity down the table, 10 substeps a frame.
--- Walls are segments, bumpers and posts circles, flippers capsules that turn about a pivot (the
--- ball takes the flipper's own speed at the contact point). Several balls may be in play.
+-- Two buttons: the left and the right flippers (every flipper on that side), hold to keep them up.
+-- The ball launches by itself, or sooner with a press.
+--
+-- Physics (table px, y down, ~1000 px = 1 m): a rolling ball on a table sloping `slope` degrees
+-- (6.5 like a real one: ~0.8 m/s²), rolling resistance `drag`, bounce per material (rubber lively,
+-- metal and wood dead), 12 substeps a frame. Flippers pass on their own speed at the contact point.
+-- Element types: see tools/pinball_layout.py.
+--
+-- Simulation (no drawing): script-message pinball-sim <balls> plays that many balls with the robot
+-- at a fixed time step and logs "SIM {json}": hits per element, where balls got stuck, how long a
+-- ball lives, and how much of the time the ball is slow / medium / fast.
 local mp = require "mp"
+local utils = require "mp.utils"
+local msg = require "mp.msg"
 local A = require "arcade"
 
 local P = {}
 local W, H = A.W, A.H
 local TW, TH = 640, 1080
-local TX = (W - TW) / 2                          -- the table's left edge on the screen
-local R = 14                                     -- ball radius
-local GRAV = 1500
-local SUB = 10
-local VMAX = 2800
+local TX = (W - TW) / 2
+local R = 14
+local PXM = 1000                                -- px per metre
+local SUB = 12
+local VMAX = 2600
+local FLIP_W_UP, FLIP_W_DOWN, FLIP_R = 22, 12, 11
 local fmt = string.format
+local DIR = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./")
 
--- ── the table ──
-local walls, bumpers, posts, targets, lanes, slings = {}, {}, {}, {}, {}, {}
-local function wall(ax, ay, bx, by, e, kind)
-    local w = { ax = ax, ay = ay, bx = bx, by = by, e = e or 0.45, kind = kind }
-    walls[#walls + 1] = w
-    return w
+local T                                          -- the theme
+local L                                          -- the layout (json)
+local G = {}
+local CLOCK                                      -- simulated time (nil: real time)
+local function now() return CLOCK or A.now() end
+P.now = now
+
+-- ── the table, from json ──
+local walls, circles, drops, targets, sensors, movers, flippers, ramps, zones, byid = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+local GRAV, DRAG = 790, 0.06
+
+local function seg(ax, ay, bx, by, e, kind, el)
+    walls[#walls + 1] = { ax = ax, ay = ay, bx = bx, by = by, e = e or 0.3, kind = kind or "wall", el = el }
 end
-local function arc(cx, cy, r, a0, a1, n, e)
-    local px, py
-    for i = 0, n do
-        local a = a0 + (a1 - a0) * i / n
-        local x, y = cx + r * math.cos(a), cy + r * math.sin(a)
-        if px then wall(px, py, x, y, e) end
-        px, py = x, y
+
+local function load_table(key)
+    local f = assert(io.open(DIR .. "tables/" .. key .. ".json"), "no table " .. key)
+    L = utils.parse_json(f:read("*a")); f:close()
+    GRAV = 5 / 7 * 9.81 * math.sin(math.rad(L.slope or 6.5)) * PXM
+    DRAG = L.drag or 0.06
+    for _, w in ipairs(L.base.walls) do seg(w[1], w[2], w[3], w[4], w[5], w[6]) end
+    for _, f in ipairs(L.base.flippers) do flippers[#flippers + 1] = f end
+    for _, el in ipairs(L.elements) do
+        byid[el.id] = el
+        local t = el.type
+        if t == "wall" then
+            for i = 1, #el.points - 1 do
+                local a, b = el.points[i], el.points[i + 1]
+                seg(a[1], a[2], b[1], b[2], el.e or 0.3, "wall", el)
+            end
+        elseif t == "sling" then seg(el.a[1], el.a[2], el.b[1], el.b[2], 0.3, "sling", el)
+        elseif t == "gate" then seg(el.x1, el.y1, el.x2, el.y2, 0.2, "gate", el)
+        elseif t == "post" then circles[#circles + 1] = el; el.e = el.e or 0.55
+        elseif t == "bumper" then circles[#circles + 1] = el; el.e = 0.3; el.kick = el.kick or 450
+            el.n = tonumber(el.id:match("(%d+)$")) or 1                 -- its number, for themes
+        elseif t == "drop" then drops[#drops + 1] = el; el.up = true
+        elseif t == "target" then targets[#targets + 1] = el; el.left = el.hits or 1
+        elseif t == "mover" then movers[#movers + 1] = el; el.s, el.dirn = 0, 1; el.x, el.y = el.path[1][1], el.path[1][2]
+        elseif t == "flipper" then flippers[#flippers + 1] = el
+        elseif t == "ramp" then ramps[#ramps + 1] = el
+        elseif t == "zone" then zones[#zones + 1] = el
+        else sensors[#sensors + 1] = el end            -- lane, saucer, teleport, spinner, turntable, kickback
+        if t == "kickback" then el.lit = true end
+        if t == "spinner" then el.spin, el.angle = 0, 0 end
+    end
+    for _, f in ipairs(flippers) do f.a, f.w = f.rest, 0 end
+    -- ramp path lengths
+    for _, r in ipairs(ramps) do
+        r.len = {}
+        local tot = 0
+        for i = 1, #r.path - 1 do
+            local a, b = r.path[i], r.path[i + 1]
+            tot = tot + math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+            r.len[i] = tot
+        end
+        r.total = tot
     end
 end
 
--- outer walls: left side, the top arch, the right side (outside the shooter lane)
-wall(20, 1100, 20, 320)
-arc(320, 320, 300, math.pi, 2 * math.pi, 28)
-wall(620, 320, 620, 1100)
--- the shooter lane's inner wall, and its one-way gate (shut once the ball is out)
-wall(580, 1100, 580, 370)
-local GATE = wall(580, 370, 620, 330, 0.3, "gate")
--- guides down to the flippers, and the slingshots above them
-wall(20, 860, 168, 962)
-wall(580, 860, 432, 962)
--- (the inlane between a slingshot and its guide is wider than the ball: no pocket to get stuck in)
-wall(92, 740, 92, 840); wall(92, 840, 152, 880)
-wall(548, 740, 548, 840); wall(548, 840, 488, 880)
-slings[1] = wall(94, 738, 154, 872, 0.2, "sling")
-slings[2] = wall(546, 738, 486, 872, 0.2, "sling")
--- bumpers, top lanes with their separator posts, the drop targets, the kicker hole
-bumpers = { { x = 220, y = 430, r = 36 }, { x = 420, y = 430, r = 36 }, { x = 320, y = 545, r = 36 } }
-lanes = { { x = 240, y = 175 }, { x = 320, y = 160 }, { x = 400, y = 175 } }
-posts = { { x = 280, y = 165, r = 7 }, { x = 360, y = 165, r = 7 }, { x = 200, y = 190, r = 7 }, { x = 440, y = 190, r = 7 } }
-for i = 0, 3 do
-    targets[#targets + 1] = { ax = 44, ay = 560 + i * 52, bx = 44, by = 600 + i * 52, up = true }
+function P.table() return { TW = TW, TH = TH, TX = TX, L = L, byid = byid, drops = drops } end
+function P.el(id) return byid[id] end
+
+-- ── score, messages, events ──
+local function message(text, s) G.msg, G.msg_t = text, now() + (s or 2.5) end
+P.msg = message
+local function add(points) G.score = G.score + math.floor(points) end
+P.add = add
+local function count(id) if G.stats then G.stats.hits[id] = (G.stats.hits[id] or 0) + 1 end end
+
+local function event(name, el, arg)
+    if el then count(el.id) end
+    local on = T.on or {}
+    local fn = (el and on[el.id]) or on[name]
+    if fn then fn(G, P, el, arg) end
 end
-local SAUCER = { x = 520, y = 640, r = 22 }
 
--- flippers: pivot, length, rest and up angle (screen y down: positive angle = downward)
-local FLIPPERS = {
-    left = { px = 192, py = 982, len = 100, rest = 0.52, up = -0.48, a = 0.52, w = 0 },
-    right = { px = 408, py = 982, len = 100, rest = math.pi - 0.52, up = math.pi + 0.48, a = math.pi - 0.52, w = 0 },
-}
-local FLIP_W_UP, FLIP_W_DOWN, FLIP_R = 26, 14, 11
-
--- ── state ──
-local T                                          -- the theme
-local G = {}
-
-function P.table() return { TW = TW, TH = TH, TX = TX, bumpers = bumpers, targets = targets, lanes = lanes, saucer = SAUCER } end
-
-local function msg(text, s) G.msg, G.msg_t = text, A.now() + (s or 2.5) end
-P.msg = function(...) msg(...) end
-local function add(points) G.score = G.score + math.floor(points * (G.mult_score or 1)) end
-P.add = function(p) add(p) end
-
+-- ── balls ──
 local function new_ball(x, y, vx, vy)
-    local b = { x = x or 600, y = y or 1040, vx = vx or 0, vy = vy or 0, lane = (x == nil), held = nil }
+    local b = { x = x or L.base.lane_x, y = y or L.base.launch_y, vx = vx or 0, vy = vy or 0, lane = (x == nil),
+                still_t = now(), still_x = x or 0, still_y = y or 0 }
     G.balls[#G.balls + 1] = b
     return b
 end
-P.multiball = function()
-    local b = new_ball(600, 1040)
-    b.launch_t = A.now() + 0.4
-    msg(T.words.multiball or "MULTIBAL!", 3)
+function P.multiball()
+    local b = new_ball(); b.launch_t = now() + 0.4
+    message(T.words.multiball or "MULTIBAL!", 3)
 end
 
 local function serve()
     G.balls = {}
     local b = new_ball()
-    b.launch_t = A.now() + (G.auto and 1.0 or 2.5)
+    b.launch_t = now() + (G.auto and 1.0 or 2.5)
     G.save_until = nil
+    for _, s in ipairs(sensors) do if s.type == "kickback" then s.lit = true end end
+end
+
+local function reset_table()
+    for _, d in ipairs(drops) do d.up = true end
+    for _, t in ipairs(targets) do t.left = t.hits or 1 end
+    for _, f in ipairs(flippers) do f.a, f.w = f.rest, 0 end
+    for _, m in ipairs(movers) do m.s, m.dirn, m.gone = 0, 1, nil end
 end
 
 local function new_game(auto)
-    G = { auto = auto, score = 0, ball_no = 1, balls = {}, bonus = 0, mult = 1, state = "play",
-          lanes_lit = {}, high = A.scores(T.name), robot = {}, robot_cool = { left = 0, right = 0 } }
-    for _, t in ipairs(targets) do t.up = true end
-    for _, f in pairs(FLIPPERS) do f.a, f.w = f.rest, 0 end
+    G = { auto = auto, score = 0, ball_no = 1, balls = {}, bonus = 0, mult = 1, state = "play", lit = {},
+          high = A.scores(T.name), robot = {}, robot_cool = {}, banks_back = {}, stats = G.stats }
+    reset_table()
     if T.reset then T.reset(G, P) end
     serve()
 end
@@ -111,10 +148,9 @@ local function closest(ax, ay, bx, by, x, y)
     local dx, dy = bx - ax, by - ay
     local l2 = dx * dx + dy * dy
     local t = l2 > 0 and math.max(0, math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) or 0
-    return ax + t * dx, ay + t * dy
+    return ax + t * dx, ay + t * dy, t
 end
 
--- push the ball out along n and bounce it (cvx, cvy: the surface's own velocity)
 local function respond(b, nx, ny, pen, e, cvx, cvy, kick)
     b.x, b.y = b.x + nx * pen, b.y + ny * pen
     local rvx, rvy = b.vx - (cvx or 0), b.vy - (cvy or 0)
@@ -127,139 +163,270 @@ local function respond(b, nx, ny, pen, e, cvx, cvy, kick)
     return false, 0
 end
 
-local function hit_segment(b, ax, ay, bx, by, rr)
+local function hit_seg(b, ax, ay, bx, by, rr)
     local cx, cy = closest(ax, ay, bx, by, b.x, b.y)
     local dx, dy = b.x - cx, b.y - cy
-    local d = math.sqrt(dx * dx + dy * dy)
-    if d < R + rr and d > 1e-6 then return dx / d, dy / d, R + rr - d, cx, cy end
+    local d2 = dx * dx + dy * dy
+    local lim = R + rr
+    if d2 < lim * lim and d2 > 1e-9 then
+        local d = math.sqrt(d2)
+        return dx / d, dy / d, lim - d, cx, cy
+    end
 end
 
-local function event(name, arg)
-    if T.on and T.on[name] then T.on[name](G, P, arg) end
+local function hit_circle(b, x, y, r)
+    local dx, dy = b.x - x, b.y - y
+    local d2 = dx * dx + dy * dy
+    if d2 < (R + r) ^ 2 and d2 > 1e-9 then
+        local d = math.sqrt(d2)
+        return dx / d, dy / d, R + r - d
+    end
 end
 
 local function collide(b)
     for _, w in ipairs(walls) do
-        if not (w.kind == "gate" and b.lane) then
-            local nx, ny, pen = hit_segment(b, w.ax, w.ay, w.bx, w.by, 4)
+        -- gates: the base gate shuts once the ball is out of the shooter lane; a layout gate is
+        -- solid only for a ball on the left of a -> b
+        local skip = w.kind == "gate" and (b.lane or (w.el and ((w.bx - w.ax) * (b.y - w.ay) - (w.by - w.ay) * (b.x - w.ax)) < 0))
+        if not skip then
+            local nx, ny, pen = hit_seg(b, w.ax, w.ay, w.bx, w.by, 4)
             if nx then
                 local hit, speed = respond(b, nx, ny, pen, w.e)
                 if hit and w.kind == "sling" and speed > 150 then
-                    -- a slingshot kicks sideways (a little up at most), not up the table
-                    local kx, ky = nx, math.max(ny, -0.2)
+                    -- the kick always goes a bit downward and varies: a flat kick balances gravity
+                    -- and two slings then play ping-pong forever (found by the simulation)
+                    local kx, ky = nx, math.max(ny, 0.15)
                     local kl = math.sqrt(kx * kx + ky * ky)
-                    b.vx, b.vy = b.vx + kx / kl * 420, b.vy + ky / kl * 420
-                    add(10); event("sling", w)
+                    local k = 330 * (0.85 + 0.3 * math.random())
+                    b.vx, b.vy = b.vx + kx / kl * k, b.vy + ky / kl * k
+                    w.flash = now() + 0.1
+                    add(10); event("sling", w.el)
                 end
             end
         end
     end
-    for _, p in ipairs(posts) do
-        local dx, dy = b.x - p.x, b.y - p.y
-        local d = math.sqrt(dx * dx + dy * dy)
-        if d < R + p.r and d > 1e-6 then respond(b, dx / d, dy / d, R + p.r - d, 0.4) end
-    end
-    for _, bu in ipairs(bumpers) do
-        local dx, dy = b.x - bu.x, b.y - bu.y
-        local d = math.sqrt(dx * dx + dy * dy)
-        if d < R + bu.r and d > 1e-6 then
-            local hit = respond(b, dx / d, dy / d, R + bu.r - d, 0.3, 0, 0, 700)
-            if hit then
-                bu.flash = A.now() + 0.15
-                add(T.points and T.points(G, P, "bumper", bu) or 100)
-                event("bumper", bu)
+    for _, c in ipairs(circles) do
+        local nx, ny, pen = hit_circle(b, c.x, c.y, c.r)
+        if nx then
+            local hit, speed = respond(b, nx, ny, pen, c.e, 0, 0, c.type == "bumper" and c.kick or nil)
+            if hit and c.type == "bumper" then
+                c.flash = now() + 0.15
+                add(T.points and T.points(G, P, "bumper", c) or 100)
+                event("bumper", c)
             end
         end
     end
-    for i, t in ipairs(targets) do
-        if t.up then
-            local nx, ny, pen = hit_segment(b, t.ax, t.ay, t.bx, t.by, 6)
-            if nx then
-                respond(b, nx, ny, pen, 0.3)
-                t.up = false
+    for _, d in ipairs(drops) do
+        if d.up then
+            local nx, ny, pen = hit_seg(b, d.x1, d.y1, d.x2, d.y2, 6)
+            if nx and respond(b, nx, ny, pen, 0.2) then
+                d.up = false
                 add(250); G.bonus = G.bonus + 1
-                event("target", i)
+                event("drop", d)
                 local all = true
-                for _, o in ipairs(targets) do if o.up then all = false end end
+                for _, o in ipairs(drops) do if o.bank == d.bank and o.up then all = false end end
                 if all then
                     add(2000)
-                    event("targets_all")
-                    G.targets_back = A.now() + 2
+                    G.banks_back[d.bank] = now() + 2.5
+                    event(d.bank .. "_all", { id = d.bank .. "_all" })
                 end
             end
         end
     end
-    for _, m in ipairs(T.movers or {}) do                  -- a theme's moving bumper (the thief...)
-        if m.alive then
-            local dx, dy = b.x - m.x, b.y - m.y
-            local d = math.sqrt(dx * dx + dy * dy)
-            if d < R + m.r and d > 1e-6 then
-                if respond(b, dx / d, dy / d, R + m.r - d, 0.3, m.vx or 0, 0, 500) then event("mover", m) end
+    for _, t in ipairs(targets) do
+        local nx, ny, pen = hit_seg(b, t.x1, t.y1, t.x2, t.y2, 6)
+        if nx then
+            local hit, speed = respond(b, nx, ny, pen, 0.25)
+            if hit and speed > 120 and now() > (t.cool or 0) then
+                t.cool = now() + 0.3
+                t.left = t.left - 1
+                t.flash = now() + 0.15
+                add(300)
+                event("target", t, t.left)
+                if t.left <= 0 then add(1500); event("target_done", t); t.left = t.hits or 1 end
             end
         end
     end
-    -- flippers
-    for _, f in pairs(FLIPPERS) do
-        local tx, ty = f.px + f.len * math.cos(f.a), f.py + f.len * math.sin(f.a)
-        local nx, ny, pen, cx, cy = hit_segment(b, f.px, f.py, tx, ty, FLIP_R)
+    for _, m in ipairs(movers) do
+        if not m.gone then
+            local nx, ny, pen = hit_circle(b, m.x, m.y, m.r)
+            if nx and respond(b, nx, ny, pen, 0.3, m.vx or 0, m.vy or 0, m.kick or 300) and now() > (m.cool or 0) then
+                m.cool = now() + 0.4
+                add(200)
+                event("mover", m)
+            end
+        end
+    end
+    for _, f in ipairs(flippers) do
+        local tx, ty = f.x + f.len * math.cos(f.a), f.y + f.len * math.sin(f.a)
+        local nx, ny, pen, cx, cy = hit_seg(b, f.x, f.y, tx, ty, FLIP_R)
         if nx then
-            local rx, ry = cx - f.px, cy - f.py
-            respond(b, nx, ny, pen, 0.3, -f.w * ry, f.w * rx)
+            local rx, ry = cx - f.x, cy - f.y
+            respond(b, nx, ny, pen, 0.25, -f.w * ry, f.w * rx)
         end
     end
 end
 
-local function sensors(b)
-    for i, l in ipairs(lanes) do
-        local inside = math.abs(b.x - l.x) < 20 and math.abs(b.y - l.y) < 20
-        if inside and not b["lane" .. i] then
-            G.lanes_lit[i] = true
-            add(50)
-            event("lane", i)
-            if G.lanes_lit[1] and G.lanes_lit[2] and G.lanes_lit[3] then
-                G.lanes_lit = {}
-                G.mult = math.min(5, G.mult + 1)
-                add(1000)
-                event("lanes_all")
-                msg(fmt("%s  BONUS x%d", T.words.lanes_all or "", G.mult))
+-- sensors, zones, ramps: things the ball passes over
+local function in_zone(z, b)
+    if z.rect then
+        return b.x >= z.rect[1] and b.x <= z.rect[1] + z.rect[3] and b.y >= z.rect[2] and b.y <= z.rect[2] + z.rect[4]
+    end
+    return (b.x - z.x) ^ 2 + (b.y - z.y) ^ 2 < z.r * z.r
+end
+
+local function capture(b, el, hold)
+    b.held, b.held_el = now() + (hold or el.hold or 1.5), el
+    b.vx, b.vy = 0, 0
+    b.x, b.y = el.x, el.y
+end
+
+local function pass_over(b, h)
+    local t = now()
+    for _, s in ipairs(sensors) do
+        local typ = s.type
+        local dx, dy = b.x - s.x, b.y - s.y
+        local d2 = dx * dx + dy * dy
+        if typ == "lane" then
+            local inside = d2 < 20 * 20
+            if inside and not b["in_" .. s.id] then
+                G.lit[s.id] = true
+                add(50)
+                event("lane", s)
+                local all = true
+                for _, o in ipairs(sensors) do if o.type == "lane" and o.group == s.group and not G.lit[o.id] then all = false end end
+                if all then
+                    for _, o in ipairs(sensors) do if o.group == s.group then G.lit[o.id] = nil end end
+                    G.mult = math.min(5, G.mult + 1)
+                    add(1000)
+                    message(fmt("%s  BONUS x%d", T.words.lanes_all or "", G.mult))
+                    event(s.group .. "_all", { id = s.group .. "_all" })
+                end
+            end
+            b["in_" .. s.id] = inside
+        elseif (typ == "saucer" or typ == "teleport") and not b.held and t > (b.eject_t or 0) and d2 < 16 * 16 then
+            add(typ == "saucer" and 1000 or 500)
+            if typ == "teleport" then
+                local to = byid[s.to]
+                capture(b, s, 0.6)
+                b.teleport = to
+            else
+                capture(b, s)
+            end
+            event(typ, s)
+        elseif typ == "kickback" and d2 < 26 * 26 and s.lit and b.vy > 0 then
+            s.lit = false
+            b.vx, b.vy = 0, -(s.v or 1500)
+            add(200)
+            message(T.words.kickback or "KICKBACK!", 1.5)
+            event("kickback", s)
+        elseif typ == "spinner" then
+            if math.abs(b.y - s.y) < 8 and math.abs(b.x - s.x) < s.w / 2 then
+                s.spin = math.max(s.spin, math.abs(b.vy) / 60)      -- turns per second
+            end
+        elseif typ == "turntable" and d2 < s.r * s.r then
+            local a = (s.omega or 3) * h * (1 - math.sqrt(d2) / s.r)
+            local c, sn = math.cos(a), math.sin(a)
+            b.vx, b.vy = b.vx * c - b.vy * sn, b.vx * sn + b.vy * c
+            if not b.on_tt then b.on_tt = true; event("turntable", s) end
+        elseif typ == "turntable" then b.on_tt = nil
+        end
+    end
+    b.drag = DRAG
+    for _, z in ipairs(zones) do
+        local inside = in_zone(z, b) and z.active ~= false
+        if inside then
+            local e = z.effect
+            if e == "drag" then b.drag = DRAG + (z.strength or 2)
+            elseif e == "ice" then b.drag = 0
+            elseif e == "magnet" then
+                local dx, dy = z.x - b.x, z.y - b.y
+                local d = math.sqrt(dx * dx + dy * dy) + 1
+                local f = (z.strength or 800) * (1 - d / z.r)
+                b.vx, b.vy = b.vx + dx / d * f * h, b.vy + dy / d * f * h
+            elseif e == "wind" or e == "boost" then
+                local dir = z.dir or { 1, 0 }
+                b.vx, b.vy = b.vx + dir[1] * (z.strength or 400) * h, b.vy + dir[2] * (z.strength or 400) * h
             end
         end
-        b["lane" .. i] = inside
+        if inside and not b["in_" .. z.id] then event("zone", z, b) end
+        b["in_" .. z.id] = inside
     end
-    local dx, dy = b.x - SAUCER.x, b.y - SAUCER.y
-    if not b.held and (b.eject_t or 0) < A.now() and dx * dx + dy * dy < 16 * 16 then
-        b.held = A.now() + 1.6
-        b.vx, b.vy = 0, 0
-        add(1000)
-        event("saucer", b)
+    -- ramps: crossing the entry line fast enough, going in
+    for _, r in ipairs(ramps) do
+        local e = r.entry
+        local side = (e[3] - e[1]) * (b.y - e[2]) - (e[4] - e[2]) * (b.x - e[1])
+        local prev = b["rs_" .. r.id]
+        b["rs_" .. r.id] = side
+        local cx, cy, tt = closest(e[1], e[2], e[3], e[4], b.x, b.y)
+        if prev and (prev > 0) ~= (side > 0) and tt > 0 and tt < 1 then
+            local v = math.sqrt(b.vx * b.vx + b.vy * b.vy)
+            -- going in = towards the path's first point side
+            local p1 = r.path[2]
+            local want = (e[3] - e[1]) * (p1[2] - e[2]) - (e[4] - e[2]) * (p1[1] - e[1])
+            if (side > 0) == (want > 0) and v >= (r.min_v or 800) then
+                b.ramp, b.rs, b.rv = r, 0, math.max(700, v * 0.8)
+                add(500)
+                event("ramp", r)
+            end
+        end
     end
-    if T.sense then T.sense(G, P, b) end
+end
+
+local function ride(b, h)
+    local r = b.ramp
+    b.rs = b.rs + b.rv * h
+    b.rv = math.max(650, b.rv - 120 * h)
+    if b.rs >= r.total then
+        local p = r.path[#r.path]
+        b.x, b.y, b.ramp = p[1], p[2], nil
+        local ev = r.exit_v or { 0, 300 }
+        b.vx, b.vy = ev[1], ev[2]
+        for k in pairs(b) do if type(k) == "string" and k:sub(1, 3) == "rs_" then b[k] = nil end end
+        event("ramp_done", r)
+        return
+    end
+    for i, l in ipairs(r.len) do
+        if b.rs <= l then
+            local a, c = r.path[i], r.path[i + 1]
+            local l0 = (i > 1) and r.len[i - 1] or 0
+            local f = (b.rs - l0) / (l - l0)
+            b.x, b.y = a[1] + (c[1] - a[1]) * f, a[2] + (c[2] - a[2]) * f
+            return
+        end
+    end
 end
 
 -- ── the loop ──
-local function flip(dt, side, down)
-    local f = FLIPPERS[side]
+local function flip(f, h, down)
     local target = down and f.up or f.rest
-    local sgn = (target > f.a) and 1 or -1
     if math.abs(target - f.a) < 1e-4 then f.w = 0 return end
+    local sgn = (target > f.a) and 1 or -1
     local w = (down and FLIP_W_UP or FLIP_W_DOWN) * sgn
-    local na = f.a + w * dt
+    local na = f.a + w * h
     if (sgn > 0 and na >= target) or (sgn < 0 and na <= target) then na, w = target, 0 end
     f.a, f.w = na, w
 end
 
 local function robot(t)
-    -- flip when a falling ball is about to land on the outer part of a flipper (at rest)
-    for side, f in pairs(FLIPPERS) do
-        if t > G.robot_cool[side] then
-            local tx, ty = f.px + f.len * math.cos(f.rest), f.py + f.len * math.sin(f.rest)
+    for _, f in ipairs(flippers) do
+        local cool = G.robot_cool[f.id] or 0
+        if t > cool then
+            local tx, ty = f.x + f.len * math.cos(f.rest), f.y + f.len * math.sin(f.rest)
             for _, b in ipairs(G.balls) do
-                if not b.lane and not b.held and b.vy > -100 then
-                    local cx, cy = closest(f.px, f.py, tx, ty, b.x, b.y)
-                    local along = math.sqrt((cx - f.px) ^ 2 + (cy - f.py) ^ 2) / f.len
+                if not b.lane and not b.held and not b.ramp and b.vy > -100 then
+                    local cx, cy, along = closest(f.x, f.y, tx, ty, b.x, b.y)
                     local d = math.sqrt((b.x - cx) ^ 2 + (b.y - cy) ^ 2)
-                    if d < R + FLIP_R + 18 and along > 0.25 then
-                        G.robot[side], G.robot_cool[side] = t + 0.22, t + 0.5
+                    -- one decision per approach: like a person it misses now and then, and its
+                    -- timing varies (without that a slow table never drains)
+                    b.robot_plan = b.robot_plan or {}
+                    if d < 90 and not b.robot_plan[f.id] then
+                        b.robot_plan[f.id] = { miss = math.random() < 0.15, extra = (math.random() - 0.3) * 14 }
+                    elseif d > 140 then b.robot_plan[f.id] = nil end
+                    local plan = b.robot_plan[f.id]
+                    if plan and not plan.miss and d < R + FLIP_R + 18 + plan.extra and along > 0.25 then
+                        G.robot[f.side] = t + 0.22
+                        G.robot_cool[f.id] = t + 0.5
                     end
                 end
             end
@@ -267,66 +434,148 @@ local function robot(t)
     end
 end
 
+local function step_movers(dt)
+    for _, m in ipairs(movers) do
+        if not m.gone then
+            local spd = m.speed or 100
+            local n = #m.path
+            -- position along the polyline by distance m.s, back and forth (loop: round)
+            local seglen = {}
+            local tot = 0
+            for i = 1, n - 1 do
+                local a, c = m.path[i], m.path[i + 1]
+                seglen[i] = math.sqrt((c[1] - a[1]) ^ 2 + (c[2] - a[2]) ^ 2); tot = tot + seglen[i]
+            end
+            m.s = m.s + m.dirn * spd * dt
+            if m.loop then m.s = m.s % tot
+            elseif m.s > tot then m.s, m.dirn = tot, -1
+            elseif m.s < 0 then m.s, m.dirn = 0, 1 end
+            local s, ox, oy = m.s, m.x, m.y
+            for i = 1, n - 1 do
+                if s <= seglen[i] or i == n - 1 then
+                    local a, c = m.path[i], m.path[i + 1]
+                    local f = math.min(1, s / seglen[i])
+                    m.x, m.y = a[1] + (c[1] - a[1]) * f, a[2] + (c[2] - a[2]) * f
+                    break
+                end
+                s = s - seglen[i]
+            end
+            m.vx, m.vy = (m.x - ox) / math.max(dt, 1e-6), (m.y - oy) / math.max(dt, 1e-6)
+        end
+    end
+end
+
 local function update(dt)
-    local t = A.now()
+    local t = now()
     if G.state == "over" then
         if t - G.over_t > 8 then new_game(true) end
         return
     end
     if G.auto then robot(t) end
-    local down = {
-        left = G.auto and (G.robot.left or 0) > t or (not G.auto and A.down("left")),
-        right = G.auto and (G.robot.right or 0) > t or (not G.auto and A.down("right")),
-    }
+    local down = {}
+    for _, side in ipairs({ "left", "right" }) do
+        down[side] = G.auto and ((G.robot[side] or 0) > t) or ((not G.auto) and A.down(side))
+    end
     if T.tick then T.tick(G, P, dt) end
+    step_movers(dt)
+    for _, s in ipairs(sensors) do
+        if s.type == "spinner" and s.spin > 0 then
+            local before = math.floor(s.angle)
+            s.angle = s.angle + s.spin * dt
+            s.spin = math.max(0, s.spin - 6 * dt)
+            for _ = 1, math.floor(s.angle) - before do add(100); event("spin", s) end
+        end
+    end
     local h = dt / SUB
     for _ = 1, SUB do
-        flip(h, "left", down.left)
-        flip(h, "right", down.right)
+        for _, f in ipairs(flippers) do flip(f, h, down[f.side]) end
         for _, b in ipairs(G.balls) do
             if b.held then
-                b.x, b.y = SAUCER.x, SAUCER.y
                 if t > b.held then
-                    b.held, b.eject_t = nil, t + 0.8
-                    b.vx, b.vy = -650 - math.random() * 200, -380
+                    local el = b.held_el
+                    if b.teleport then
+                        local to = b.teleport
+                        b.teleport = nil
+                        b.x, b.y = to.x, to.y
+                        if to.type == "saucer" then capture(b, to); event("saucer", to)
+                        else b.held = nil end
+                        b.eject_t = t + 0.8
+                        if not b.held then b.vx, b.vy = el.eject[1], el.eject[2] end
+                    else
+                        b.held, b.eject_t = nil, t + 0.8
+                        local ej = el.eject or { -500, -300 }
+                        b.vx, b.vy = ej[1] * (0.9 + 0.2 * math.random()), ej[2]
+                    end
                 end
+            elseif b.ramp then
+                ride(b, h)
             elseif b.lane and b.launch_t then
-                b.x, b.vx = 600, 0
+                b.x, b.vx = L.base.lane_x, 0
                 if t >= b.launch_t then
-                    b.vy, b.launch_t = -2350 - math.random() * 150, nil
+                    b.vy, b.launch_t = -(1380 + math.random() * 120), nil
                     G.save_until = G.save_until or (t + 6)
                 else
-                    b.y, b.vy = 1040, 0
+                    b.y, b.vy = L.base.launch_y, 0
                 end
             else
                 b.vy = b.vy + GRAV * h
                 if G.wind then b.vx = b.vx + G.wind * h end
+                local k = 1 - (b.drag or DRAG) * h
+                b.vx, b.vy = b.vx * k, b.vy * k
                 local v = math.sqrt(b.vx * b.vx + b.vy * b.vy)
                 if v > VMAX then b.vx, b.vy = b.vx / v * VMAX, b.vy / v * VMAX end
                 b.x, b.y = b.x + b.vx * h, b.y + b.vy * h
-                if b.lane and b.y < 330 then b.lane = false end
+                if b.lane and b.y < L.base.gate_y then b.lane = false end
                 collide(b)
-                sensors(b)
+                pass_over(b, h)
             end
         end
     end
-    -- drained balls
+    -- speed statistics, and the stuck-ball rescue (a nudge, like a player shaking the table)
+    for _, b in ipairs(G.balls) do
+        if not b.held and not b.lane and not b.ramp then
+            local v = math.sqrt(b.vx * b.vx + b.vy * b.vy)
+            if G.stats then
+                local k = v < 400 and "slow" or (v < 1200 and "medium" or "fast")
+                local hb = math.min(15, math.floor(v / 200))
+                G.stats.hist[hb + 1] = G.stats.hist[hb + 1] + dt
+                G.stats.speed[k] = G.stats.speed[k] + dt
+                local tr = G.stats.trace
+                if math.floor(t * 60) % 3 == 0 then                -- the last 2 s, 20 samples a second
+                    tr[#tr + 1] = { math.floor(b.x), math.floor(b.y), math.floor(b.vx), math.floor(b.vy) }
+                    if #tr > 40 then table.remove(tr, 1) end
+                end
+            end
+            if (b.x - b.still_x) ^ 2 + (b.y - b.still_y) ^ 2 > 30 * 30 then
+                b.still_t, b.still_x, b.still_y = t, b.x, b.y
+            elseif t - b.still_t > 3 then
+                if G.stats then G.stats.stuck[#G.stats.stuck + 1] = { math.floor(b.x), math.floor(b.y) } end
+                msg.warn(fmt("pinball %s: ball stuck at %d,%d - nudged", T.name, b.x, b.y))
+                b.vx, b.vy = (math.random() - 0.5) * 600, -500
+                b.still_t = t
+                message(T.words.nudge or "SCHUDDEN!", 1.2)
+            end
+        end
+    end
     for i = #G.balls, 1, -1 do
-        if G.balls[i].y > TH + 30 then table.remove(G.balls, i) end
+        if G.balls[i].y > TH + 30 then
+            if G.stats then G.stats.drain[#G.stats.drain + 1] = math.floor(G.balls[i].x) end
+            table.remove(G.balls, i)
+        end
     end
     if #G.balls == 0 then
         if G.save_until and t < G.save_until then
-            msg(T.words.saved or "BAL TERUG!", 2)
+            message(T.words.saved or "BAL TERUG!", 2)
             local b = new_ball(); b.launch_t = t + 1
         else
             local bonus = G.bonus * 100 * G.mult
             add(bonus)
-            if bonus > 0 then msg(fmt("BONUS %d x %d", G.bonus * 100, G.mult), 2.5) end
+            if bonus > 0 then message(fmt("BONUS %d x %d", G.bonus * 100, G.mult), 2.5) end
             G.bonus, G.mult = 0, 1
             G.ball_no = G.ball_no + 1
             if G.ball_no > 3 then
                 G.state, G.over_t = "over", t
-                if not G.auto then
+                if not G.auto and not CLOCK then
                     G.place = A.add_score(T.name, G.score)
                     G.high = A.scores(T.name)
                     A.report("result", { game = T.name, score = G.score })
@@ -336,11 +585,40 @@ local function update(dt)
             end
         end
     end
-    if G.targets_back and t > G.targets_back then
-        for _, tg in ipairs(targets) do tg.up = true end
-        G.targets_back = nil
+    for bank, at in pairs(G.banks_back) do
+        if t > at then
+            for _, d in ipairs(drops) do if d.bank == bank then d.up = true end end
+            G.banks_back[bank] = nil
+        end
     end
-    if not G.auto and A.idle() > 60 and G.state == "play" then new_game(true) end
+    if not G.auto and not CLOCK and A.idle() > 60 and G.state == "play" then new_game(true) end
+end
+
+-- ── art (tools/pinball_art.py build): a backdrop image and sprites for moving things ──
+local ART
+local function load_art()
+    local f = io.open(DIR .. "art/build/" .. T.key .. ".json")
+    if not f then return end
+    ART = utils.parse_json(f:read("*a")); f:close()
+    if ART and ART.backdrop then
+        mp.commandv("loadfile", DIR .. "art/build/" .. ART.backdrop)
+        mp.set_property_bool("pause", true)
+    end
+end
+local shown = {}
+local function sprite(id, name, x, y, slot)
+    local s = ART and ART.sprites and ART.sprites[name]
+    if not s then return false end
+    local px, py = math.floor(TX + x - s.w / 2), math.floor(y - s.h / 2)
+    local key = px .. "," .. py
+    if shown[slot] ~= key then
+        mp.command_native({ "overlay-add", slot, px, py, DIR .. "art/build/" .. s.file, 0, "bgra", s.w, s.h, s.w * 4 })
+        shown[slot] = key
+    end
+    return true
+end
+local function sprite_off(slot)
+    if shown[slot] then mp.command_native({ "overlay-remove", slot }); shown[slot] = nil end
 end
 
 -- ── drawing ──
@@ -355,79 +633,139 @@ P.thick = thick
 
 local function flipper_path(f)
     local c, s = math.cos(f.a), math.sin(f.a)
-    local tx, ty = f.px + f.len * c, f.py + f.len * s
+    local len = f.len
+    local tx, ty = f.x + len * c, f.y + len * s
     local nx, ny = -s, c
     local r0, r1 = FLIP_R + 3, FLIP_R - 4
-    return fmt("m %d %d l %d %d %d %d %d %d ", f.px + nx * r0, f.py + ny * r0, tx + nx * r1, ty + ny * r1,
-        tx - nx * r1, ty - ny * r1, f.px - nx * r0, f.py - ny * r0) .. A.circle(f.px, f.py, r0) .. A.circle(tx, ty, r1)
+    return fmt("m %d %d l %d %d %d %d %d %d ", f.x + nx * r0, f.y + ny * r0, tx + nx * r1, ty + ny * r1,
+        tx - nx * r1, ty - ny * r1, f.x - nx * r0, f.y - ny * r0) .. A.circle(f.x, f.y, r0) .. A.circle(tx, ty, r1)
 end
 
 local function draw(out)
-    local t = A.now()
+    local t = now()
     local C = T.colours
+    local art = ART ~= nil
     local function put(col, path, a) out[#out + 1] = A.shape(col, path, TX, 0, a) end
-    -- the table
-    put(C.table, A.rect(0, 0, TW, TH))
-    if T.draw_bg then T.draw_bg(out, G, P, put) end
-    -- walls (one shape), the lane, posts
+    if not art then
+        put(C.table, A.rect(0, 0, TW, TH))
+        if T.draw_bg then T.draw_bg(out, G, P, put) end
+    end
+    -- zones and turntables under everything
+    for _, z in ipairs(zones) do
+        if z.effect ~= "sensor" and not (ART and ART.baked and ART.baked[z.id]) then
+            local col = (C.zones or {})[z.effect] or "FFFFFF"
+            put(col, z.rect and A.rect(z.rect[1], z.rect[2], z.rect[3], z.rect[4]) or A.circle(z.x, z.y, z.r), art and 200 or 170)
+        end
+    end
+    for _, s in ipairs(sensors) do
+        if s.type == "turntable" then
+            put(C.unlit, A.circle(s.x, s.y, s.r), art and 160 or 60)
+            local a = t * (s.omega or 3)
+            local sp = {}
+            for k = 0, 2 do
+                local aa = a + k * 2.094
+                sp[#sp + 1] = thick(s.x, s.y, s.x + s.r * 0.85 * math.cos(aa), s.y + s.r * 0.85 * math.sin(aa), 8)
+            end
+            put(C.lit, table.concat(sp), 60)
+        end
+    end
+    -- walls (one shape), posts
     local wp = {}
     for _, w in ipairs(walls) do
-        if w.kind ~= "sling" and not (w.kind == "gate" and (G.balls[1] and G.balls[1].lane)) then
+        if w.kind ~= "sling" and not (w.kind == "gate" and not w.el and G.balls[1] and G.balls[1].lane) then
             wp[#wp + 1] = thick(w.ax, w.ay, w.bx, w.by, 8)
         end
     end
-    for _, p in ipairs(posts) do wp[#wp + 1] = A.circle(p.x, p.y, p.r) end
+    for _, c in ipairs(circles) do if c.type == "post" then wp[#wp + 1] = A.circle(c.x, c.y, c.r) end end
     put(C.wall, table.concat(wp))
-    -- slingshots: a rubber band, flashing
-    for _, s in ipairs(slings) do put(C.sling, thick(s.ax, s.ay, s.bx, s.by, 10)) end
-    -- lanes: lit or not
-    for i, l in ipairs(lanes) do
-        put(G.lanes_lit[i] and C.lit or C.unlit, A.circle(l.x, l.y + 12, 12))
-        out[#out + 1] = A.text(TX + l.x, l.y - 18, 5, 26, G.lanes_lit[i] and C.lit or "FFFFFF", T.lane_labels and T.lane_labels[i] or "")
+    for _, w in ipairs(walls) do
+        if w.kind == "sling" then put((w.flash or 0) > t and "FFFFFF" or C.sling, thick(w.ax, w.ay, w.bx, w.by, 10)) end
     end
-    -- drop targets
+    -- lanes, saucers, teleports, kickbacks, spinners
+    for _, s in ipairs(sensors) do
+        if s.type == "lane" then
+            put(G.lit[s.id] and C.lit or C.unlit, A.circle(s.x, s.y + 12, 12))
+            out[#out + 1] = A.text(TX + s.x, s.y - 18, 5, 26, G.lit[s.id] and C.lit or "FFFFFF", s.label or "")
+        elseif s.type == "saucer" or s.type == "teleport" then
+            put(C.lit, A.circle(s.x, s.y, 28), 170)
+            put("101010", A.circle(s.x, s.y, 20))
+        elseif s.type == "kickback" then
+            put(s.lit and C.lit or C.unlit, A.circle(s.x, s.y, 12))
+        elseif s.type == "spinner" then
+            local hgt = math.abs(math.cos(s.angle * math.pi)) * 10 + 2
+            put("D8E0F0", A.rect(s.x - s.w / 2, s.y - hgt / 2, s.w, hgt))
+        end
+    end
+    -- targets
     local tp = {}
-    for _, tg in ipairs(targets) do
-        if tg.up then tp[#tp + 1] = A.rect(tg.ax - 6, tg.ay, 14, tg.by - tg.ay) end
-    end
+    for _, d in ipairs(drops) do if d.up then tp[#tp + 1] = thick(d.x1, d.y1, d.x2, d.y2, 12) end end
     put(C.target, table.concat(tp))
-    -- the kicker hole
-    put("101010", A.circle(SAUCER.x, SAUCER.y, SAUCER.r))
-    put(C.lit, A.circle(SAUCER.x, SAUCER.y, SAUCER.r + 6), 170)
-    -- bumpers (the theme may draw them)
-    for i, bu in ipairs(bumpers) do
-        if T.draw_bumper then T.draw_bumper(out, put, bu, i, (bu.flash or 0) > t)
-        else
-            put((bu.flash or 0) > t and "FFFFFF" or C.bumper, A.circle(bu.x, bu.y, bu.r))
-            put(C.bumper_top, A.circle(bu.x, bu.y, bu.r * 0.6))
+    for _, tg in ipairs(targets) do
+        put((tg.flash or 0) > t and "FFFFFF" or C.target, thick(tg.x1, tg.y1, tg.x2, tg.y2, 12))
+        if (tg.hits or 1) > 1 then
+            out[#out + 1] = A.text(TX + (tg.x1 + tg.x2) / 2, (tg.y1 + tg.y2) / 2 - 26, 5, 26, "FFFFFF", tostring(tg.left))
+        end
+    end
+    -- bumpers: art baked in the backdrop (a flash on top), or drawn
+    for i, c in ipairs(circles) do
+        if c.type == "bumper" then
+            local fl = (c.flash or 0) > t
+            if art and ART.baked and ART.baked[c.id] then
+                if fl then put("FFFFFF", A.circle(c.x, c.y, c.r + 4), 120) end
+            elseif T.draw_bumper then T.draw_bumper(out, put, c, i, fl)
+            else
+                put(fl and "FFFFFF" or C.bumper, A.circle(c.x, c.y, c.r))
+                put(C.bumper_top, A.circle(c.x, c.y, c.r * 0.6))
+            end
         end
     end
     if T.draw_mid then T.draw_mid(out, G, P, put) end
-    -- flippers and balls
-    put(C.flipper, flipper_path(FLIPPERS.left) .. flipper_path(FLIPPERS.right))
-    local bp, hp = {}, {}
-    for _, b in ipairs(G.balls) do
-        bp[#bp + 1] = A.circle(b.x, b.y, R)
-        hp[#hp + 1] = A.circle(b.x - 4, b.y - 5, 5)
+    -- movers: a sprite, or the theme draws them, or a disc
+    for i, m in ipairs(movers) do
+        if m.gone then sprite_off(40 + i)
+        elseif not (m.art and sprite(m.id, m.art, m.x, m.y, 40 + i)) then
+            if not (T.draw_mover and T.draw_mover(out, G, P, put, m)) then put(C.bumper, A.circle(m.x, m.y, m.r)) end
+        end
     end
+    -- flippers
+    local fp = {}
+    for _, f in ipairs(flippers) do fp[#fp + 1] = flipper_path(f) end
+    put(C.flipper, table.concat(fp))
+    -- ramps above the table: a translucent rail
+    for _, r in ipairs(ramps) do
+        local rp = {}
+        for i = 1, #r.path - 1 do
+            local a, c = r.path[i], r.path[i + 1]
+            rp[#rp + 1] = thick(a[1], a[2], c[1], c[2], 34) .. A.circle(c[1], c[2], 17)
+        end
+        put(C.ramp or "A080FF", table.concat(rp), 150)
+        put("FFFFFF", thick(r.entry[1], r.entry[2], r.entry[3], r.entry[4], 4), 60)
+    end
+    -- balls (on a ramp: a shadow and a bit bigger, it is higher up)
+    local bp, hp, sh = {}, {}, {}
+    for _, b in ipairs(G.balls) do
+        local rr = b.ramp and R * 1.2 or R
+        if b.ramp then sh[#sh + 1] = A.circle(b.x + 8, b.y + 10, R) end
+        bp[#bp + 1] = A.circle(b.x, b.y, rr)
+        hp[#hp + 1] = A.circle(b.x - 4, b.y - 5, rr * 0.36)
+    end
+    put("000000", table.concat(sh), 140)
     put(C.ball or "D8DCE4", table.concat(bp))
     put(C.ball_hi or "FFFFFF", table.concat(hp))
-    A.objects = A.objects + #walls + #G.balls + 10
+    A.objects = A.objects + #walls + #G.balls + #L.elements
     if T.draw_fg then T.draw_fg(out, G, P, put) end
 
     -- left panel: title, score, ball, bonus, messages
     local lx = TX / 2
     out[#out + 1] = A.text(lx, 110, 5, 84, C.title, T.title)
     out[#out + 1] = A.text(lx, 190, 5, 34, "FFFFFF", T.subtitle or "")
-    out[#out + 1] = A.text(lx, 330, 5, 40, "B0B8C8", "SCORE")
+    out[#out + 1] = A.text(lx, 330, 5, 40, "D0D8E8", "SCORE")
     out[#out + 1] = A.text(lx, 400, 5, 96, "FFFFFF", tostring(G.score))
-    out[#out + 1] = A.text(lx, 520, 5, 40, "B0B8C8", fmt("BAL %d / 3", math.min(3, G.ball_no)))
-    out[#out + 1] = A.text(lx, 580, 5, 40, "B0B8C8", fmt("BONUS %d  x%d", G.bonus * 100, G.mult))
-    if G.msg and t < G.msg_t then
-        out[#out + 1] = A.text(lx, 740, 5, 64, C.lit, G.msg)
-    end
+    out[#out + 1] = A.text(lx, 520, 5, 40, "D0D8E8", fmt("BAL %d / 3", math.min(3, G.ball_no)))
+    out[#out + 1] = A.text(lx, 580, 5, 40, "D0D8E8", fmt("BONUS %d  x%d", G.bonus * 100, G.mult))
+    if G.msg and t < G.msg_t then out[#out + 1] = A.text(lx, 740, 5, 64, C.lit, G.msg) end
     if T.panel then T.panel(out, G, P, lx) end
-    -- right panel: high scores and the theme's goal
+    -- right panel: high scores and the rules
     local rx = TX + TW + (W - TX - TW) / 2
     out[#out + 1] = A.text(rx, 110, 5, 50, C.title, "HIGHSCORES")
     for i = 1, 5 do
@@ -436,9 +774,7 @@ local function draw(out)
         out[#out + 1] = A.text(rx, 150 + i * 58, 5, 42, mine and C.lit or "FFFFFF",
             e and fmt("%d.  %d   %s", i, e.score, e.date or "") or fmt("%d.  -", i))
     end
-    for i, line in ipairs(T.help or {}) do
-        out[#out + 1] = A.text(rx, 560 + i * 46, 5, 32, "B0B8C8", line)
-    end
+    for i, line in ipairs(T.help or {}) do out[#out + 1] = A.text(rx, 560 + i * 46, 5, 32, "D0D8E8", line) end
     out[#out + 1] = A.text(rx, 1000, 5, 32, "FFFFFF", "LINKS / RECHTS: flippers")
     if G.state == "over" then
         out[#out + 1] = A.text(W / 2, 460, 5, 110, C.lit, "GAME OVER")
@@ -448,17 +784,62 @@ local function draw(out)
     if G.auto then A.attract_text(out, 900, TX / 2, 60) end
 end
 
-local function press(side)
-    if G.auto or (G.state == "over" and A.now() - G.over_t > 1.5) then new_game(false) return end
-    for _, b in ipairs(G.balls) do                 -- a press launches a waiting ball
-        if b.lane and b.launch_t and b.launch_t - A.now() > 0.3 then b.launch_t = A.now() + 0.2 end
+local function press()
+    if G.auto or (G.state == "over" and now() - G.over_t > 1.5) then new_game(false) return end
+    for _, b in ipairs(G.balls) do
+        if b.lane and b.launch_t and b.launch_t - now() > 0.3 then b.launch_t = now() + 0.2 end
     end
+end
+
+-- ── simulation ──
+local function simulate(n_balls)
+    local dt = 1 / 60
+    CLOCK = 0
+    G.stats = { hits = {}, stuck = {}, drain = {}, speed = { slow = 0, medium = 0, fast = 0 }, life = {}, trace = {}, hist = {} }
+    for i = 1, 16 do G.stats.hist[i] = 0 end
+    local stats = G.stats
+    local balls_done, t_ball = 0, 0
+    new_game(true)
+    G.stats = stats
+    local last_no = G.ball_no
+    local wall0 = os.clock()
+    while balls_done < n_balls and CLOCK < n_balls * 300 do
+        CLOCK = CLOCK + dt
+        update(dt)
+        if G.state == "over" then new_game(true); G.stats = stats; last_no = 0 end
+        if G.ball_no ~= last_no then
+            if last_no ~= 0 then balls_done = balls_done + 1; stats.life[#stats.life + 1] = CLOCK - t_ball end
+            t_ball, last_no = CLOCK, G.ball_no
+        end
+    end
+    local life = 0
+    for _, l in ipairs(stats.life) do life = life + l end
+    local tot = stats.speed.slow + stats.speed.medium + stats.speed.fast
+    local out = { table = T.key, balls = balls_done, sim_s = math.floor(CLOCK), cpu_s = os.clock() - wall0,
+                  ball_life_s = #stats.life > 0 and life / #stats.life or 0,
+                  speed = { slow = stats.speed.slow / tot, medium = stats.speed.medium / tot, fast = stats.speed.fast / tot },
+                  hits = stats.hits, stuck = stats.stuck, drain = stats.drain, trace = stats.trace, hist = stats.hist }
+    local tr = {}
+    for _, p in ipairs(stats.trace) do tr[#tr + 1] = table.concat(p, ",") end
+    local hs = {}
+    for i = 1, 16 do hs[i] = fmt("%.3f", stats.hist[i] / math.max(tot, 1e-9)) end
+    msg.info("TRACE " .. table.concat(tr, " "))
+    msg.info("HIST " .. table.concat(hs, " "))
+    out.trace, out.hist = nil, nil
+    msg.info("SIM " .. (utils.format_json(out) or "{}"))
+    CLOCK = nil
+    G.stats = nil
+    new_game(true)
 end
 
 function P.run(theme)
     T = theme
-    A.run{ name = theme.name, update = update, draw = draw, press = press, backdrop = theme.colours.backdrop,
-           reset = function() new_game(true) end }
+    load_table(T.key)
+    load_art()
+    mp.register_script_message("pinball-sim", function(n) simulate(tonumber(n) or 50) end)
+    A.run{ name = theme.name, update = update, draw = draw, press = press, backdrop = not ART and theme.colours.backdrop or false,
+           reset = function() new_game(true) end,
+           stop = function() for slot in pairs(shown) do sprite_off(slot) end end }
 end
 
 return P

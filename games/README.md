@@ -39,6 +39,22 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   Themes: SPITSUUR (traffic lights, speed camera, the A-1-2 lanes, the traffic jam), WINTERWEER
   (snow, gusts of wind push the ball, black ice), KERSTFLIPPER (baubles, lights, the chimney:
   3x = multiball), DE KERSTDIEF (an own thief walks the table stealing presents; hit him).
+  The layout is data: `games/tables/<theme>.json`, written by `tools/pinball_layout.py` (the
+  tables are Python there, with helpers: mirror, spread, drop banks, lane rows, slings). Only
+  the base is fixed (walls, arch, shooter lane, guides, the two flippers); a theme puts bumpers,
+  posts, slings, drop banks, multi-hit targets, lanes, holes, teleports, spinners, ramps, zones
+  (ice, drag, magnet, wind, sensor), movers, turntables, extra flippers, kickbacks and gates
+  anywhere. `pinball_layout.py check` measures every gap (0-2 px closed, >= 36 px passes,
+  anything between wedges the ball), the flippers' sweep, the drain gap, the launch path;
+  `preview` draws it with the problems circled.
+  Physics: a 6.5 degree table (a rolling ball: ~0.8 m/s2), rolling resistance, 1000 px = 1 m.
+  Simulation: `script-message pinball-sim <balls>` plays balls with the (fallible) robot on its
+  own clock (~35x real time) and logs hits per element, stuck balls, drains, ball life and the
+  speed mix - that is how unreachable elements and endless loops are found.
+  Art: `tools/pinball_art.py request|peek|fetch|build` - homeAI renders (spec in
+  `games/art/pinball_art.json`), picked on the homeAI page, composed into one paused 1920x1080
+  backdrop per theme (panels, playfield cut to the table, static element art baked in place);
+  only moving things are overlay-add sprites.
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button
