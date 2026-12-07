@@ -28,6 +28,11 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
 - `snake.lua` - two buttons = turn left / turn right (as the snake sees it).
 - `invasie.lua` - marching-formation shooter, own name and art: left / right, fires by itself
   (holds fire under its own shields).
+- `water.lua` - ONDER WATER, the Waterlinie as a puzzle: sluices (left = next, right = open/close)
+  to get the polders in front of the fort knee-deep before the enemy comes; the town stays dry.
+- `schootsveld.lua` - SCHOOTSVELD: keep the fort's field of fire clear (Kringenwet 1853: in the
+  first ring only wooden buildings). Left = next, right = demolish yes/no.
+- `seinpost.lua` - SEINPOST: send words in Morse from the fort's lamp (left = short, right = long).
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button

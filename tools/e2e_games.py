@@ -28,7 +28,7 @@ class Themes:
     def message(self, args): pass
 
 cfg = dict(kp.DEFAULT_CONFIG, admin_tags={"0000000201": "games", "0000000202": "game:invasie"},
-           rfid_tags={"0000000301": "de"}, games_timeout_s=3.0)
+           rfid_tags={"0000000301": "de"}, games_timeout_s=3.0, games=["breakout", "snake", "invasie"])
 app = object.__new__(kp.App)
 app.cfg = cfg
 app.renderer, app.themes = Renderer(), Themes()
