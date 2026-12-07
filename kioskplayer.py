@@ -196,7 +196,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # to normal after games_timeout_s without a press (or both buttons held 3 s); games_keys: which
     # GPIO button is the game's LEFT and which its RIGHT. A visitor's tag always ends a game.
     "games_dir": "./games",
-    "games": ["water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"],
+    "games": ["retroscoop", "water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"],
     "games_timeout_s": 120.0,
     "games_keys": {"subtitle": "LEFT", "play": "RIGHT"},
     # the museum's tag registry (track, see the langphone design): a tag not in rfid_tags is looked

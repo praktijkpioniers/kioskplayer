@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-DEFAULT_GAMES = ["water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
+DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
 
 
 class GameMode:

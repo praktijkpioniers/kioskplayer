@@ -22,7 +22,8 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-SPEC = HERE / "games/art/pinball_art.json"
+import os
+SPEC = HERE / os.environ.get("ART_SPEC", "games/art/pinball_art.json")       # ART_SPEC=games/art/retroscoop_art.json
 BASE = "http://100.92.233.10:8095"
 KEY = Path("~/.config/homeai/key").expanduser()
 

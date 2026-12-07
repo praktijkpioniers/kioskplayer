@@ -1,0 +1,66 @@
+{
+ "project": "kiosk-retroscoop",
+ "model": "flux2-klein",
+ "items": [
+  {
+   "name": "ooglo",
+   "prompt": "an alien planet at dusk: violet and amber sky with two small suns setting and a huge ringed planet low in the sky, a vast telescope made of hundreds of hexagonal golden mirror segments spanning a whole valley, pointing up at the stars, tiny slender figures on a rocky ridge in the foreground for scale, glowing blue plants, painterly science-fiction concept art, rich colours, soft atmospheric light, cinematic wide view, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "ooglo_alien",
+   "prompt": "a gentle friendly alien astronomer with three large curious shining eyes, soft lavender skin, a long slender neck, wearing a simple dark blue robe with small brass star-shaped buttons, holding a small brass eyepiece, warm smile, upper body, cute but not childish, chunky 3D-cartoon look with soft shading, centred, whole figure visible, isolated on a plain white background",
+   "size": [
+    768,
+    768
+   ],
+   "alpha": true,
+   "seeds": 4
+  },
+  {
+   "name": "nl1672_above",
+   "prompt": "the Netherlands in the year 1672 seen from very high above, like from a balloon high in the sky: green and brown polders, rivers, the open Zuiderzee, a long band of shining flood water across the land from the Zuiderzee south to the big rivers, small walled star-shaped towns with church towers, windmills, no modern roads, no modern buildings, morning light, painterly realistic, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "linie1672_zomer",
+   "prompt": "summer 1672, the Dutch Water Line: green meadows flooded with shallow shining water as far as the eye can see, an earthen fortification with a few cannons and a large orange white and blue flag, Dutch soldiers in 17th century clothes with long pikes and muskets on a dike, a windmill, a church tower in the distance, far away across the water small groups of soldiers in grey coats who cannot get through, in the style of a Dutch Golden Age landscape painting, oil on canvas, low horizon, a wide dramatic sky with clouds, soft light, rich detail, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "linie1672_winter",
+   "prompt": "winter 1672, the Dutch Water Line frozen: flooded meadows turned to ice and snow, a grey winter sky, an earthen fortification with a large orange white and blue flag, Dutch soldiers in 17th century clothes keeping watch, across the ice in the distance a long column of soldiers in grey coats carefully trying to cross, bare trees, a windmill, a frozen village, in the style of a Dutch Golden Age winter landscape painting, oil on canvas, low horizon, soft light, rich detail, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "amsterdam1672",
+   "prompt": "Amsterdam in 1672 seen from the water: tall sailing ships at anchor, the big town hall on the Dam with its domed tower, church spires, gabled houses, small boats, in the style of a Dutch Golden Age landscape painting, oil on canvas, low horizon, a wide dramatic sky with clouds, soft light, rich detail, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  }
+ ]
+}

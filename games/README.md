@@ -55,6 +55,16 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   `games/art/pinball_art.json`), picked on the homeAI page, composed into one paused 1920x1080
   backdrop per theme (panels, playfield cut to the table, static element art baked in place);
   only moving things are overlay-add sprites.
+- `retroscoop.lua` - RETROSCOOP, the story game: hack the kiosk, reach satellite KWARTEL-1 (via
+  Dwingeloo), find an alien probe behind the Moon (primes), take its quantum line to planet Ooglo
+  354 light years away and look through their telescope at the Earth as it was today minus 354
+  years (2026: 1672, the Waterlinie). Nobody playing: a trailer. Playing: two-button choices that
+  never fail (a poor choice gets a remark and the story works round it). Facts: light speed,
+  entanglement (and that messaging with it is the made-up part), the Wow! signal, the 1672 coast
+  (Zuiderzee, no Flevoland), an almanac per month of 1672-1674 (to check with the museum).
+  Globe from Natural Earth (`tools/retroscoop_world.py` -> `retroscoop_world.lua`); paintings
+  from homeAI (`ART_SPEC=games/art/retroscoop_art.json tools/pinball_art.py request|fetch`),
+  loaded as the paused file and zoomed by mpv; vector stand-ins without them.
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button
