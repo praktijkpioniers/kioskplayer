@@ -33,6 +33,12 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
 - `schootsveld.lua` - SCHOOTSVELD: keep the fort's field of fire clear (Kringenwet 1853: in the
   first ring only wooden buildings). Left = next, right = demolish yes/no.
 - `seinpost.lua` - SEINPOST: send words in Morse from the fort's lamp (left = short, right = long).
+- Pinball (`pinball.lua` + `pinball_themes.lua`, one `flipper_<theme>.lua` each): the table full
+  height in the middle, score / bonus / messages left, high scores (kept on disk) and the theme's
+  rules right. Two buttons = the flippers; the ball launches by itself (a press: sooner).
+  Themes: SPITSUUR (traffic lights, speed camera, the A-1-2 lanes, the traffic jam), WINTERWEER
+  (snow, gusts of wind push the ball, black ice), KERSTFLIPPER (baubles, lights, the chimney:
+  3x = multiball), DE KERSTDIEF (an own thief walks the table stealing presents; hit him).
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button

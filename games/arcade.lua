@@ -83,10 +83,40 @@ function A.report(kind, t)
     if js then mp.commandv("script-message", "game-" .. kind, js) end
 end
 
+-- high scores, kept per game in ~/.local/state/kioskgames/<name>.json: A.scores(name) -> list of
+-- {score, date}, best first; A.add_score(name, score) -> its place (1..n) or nil
+local function scores_path(name)
+    local base = os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "/tmp") .. "/.local/state")
+    return base .. "/kioskgames", base .. "/kioskgames/" .. name .. ".json"
+end
+function A.scores(name)
+    local _, p = scores_path(name)
+    local f = io.open(p)
+    if not f then return {} end
+    local t = utils.parse_json(f:read("*a") or "")
+    f:close()
+    return type(t) == "table" and type(t.scores) == "table" and t.scores or {}
+end
+function A.add_score(name, score, keep)
+    if score <= 0 then return nil end
+    local list = A.scores(name)
+    list[#list + 1] = { score = score, date = os.date("%d-%m") }
+    table.sort(list, function(a, b) return a.score > b.score end)
+    while #list > (keep or 5) do table.remove(list) end
+    local place
+    for i, e in ipairs(list) do if e.score == score and not place then place = i end end
+    local dir, p = scores_path(name)
+    mp.command_native({ name = "subprocess", args = { "mkdir", "-p", dir }, playback_only = false })
+    local js = utils.format_json({ scores = list })
+    local f = js and io.open(p, "w")
+    if f then f:write(js); f:close() end
+    return place
+end
+
 -- a blinking "press a button" line for the attract mode
-function A.attract_text(out, y)
+function A.attract_text(out, y, x, size)
     if math.floor(mp.get_time() * 1.5) % 2 == 0 then
-        out[#out + 1] = A.text(A.W / 2, y or 700, 5, 72, "FFD828", "DRUK OP EEN KNOP")
+        out[#out + 1] = A.text(x or A.W / 2, y or 700, 5, size or 72, "FFD828", "DRUK OP EEN KNOP")
     end
 end
 
