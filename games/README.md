@@ -24,14 +24,21 @@ prefab animation or a small hacking mini-game.
 Simple arcade games playable with two buttons, to learn what Lua + mpv can carry on a Pi 4
 (the museum players: 4 cores, 2 GB, mpv 0.37):
 
-- `breakout.lua` - two buttons = left / right. Plays itself when nobody touches it (attract mode).
+- `breakout.lua` - two buttons = left / right (hold).
+- `snake.lua` - two buttons = turn left / turn right (as the snake sees it).
+- `invasie.lua` - marching-formation shooter, own name and art: left / right, fires by itself
+  (holds fire under its own shields).
+- `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
+
+Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button
+starts a game, and 45 s without a press hands it back to the robot.
 
 Run one (any machine with mpv):
 
     mpv --idle=yes --force-window=yes --no-osc --script=games/breakout.lua
 
-Keys: LEFT / RIGHT (the two buttons; also `a` / `l`), `F` = frame-time meter,
-`S` = stress test (adds 50 balls each press, `Shift+S` clears them).
+Keys: LEFT / RIGHT (the two buttons; also `a` / `l`), `F` = frame-time meter.
+Breakout only: `S` = stress test (adds 50 balls each press, `Shift+S` clears them).
 
 ## Findings (filled in as we measure)
 
@@ -52,6 +59,10 @@ Keys: LEFT / RIGHT (the two buttons; also `a` / `l`), `F` = frame-time meter,
   Lua itself is cheap (physics 1.3 ms for 1000 balls); the cost is building the ASS string and
   libass rasterising it. Merging shapes into few events is the big lever (3000: 55 vs 22 fps).
   Still to do: the same on a Pi 4 (museum player hardware), expect a few times slower.
+
+Measured in the games (borg): Breakout ~110 objects, Snake ~50, INVASIE ~360 (55 aliens as
+pixel art + 4 crumbling shields): all 60 fps, under 1 ms per frame in Lua. INVASIE draws each
+alien row as one cached path moved with `\pos`, so the marching costs nothing.
 
 ### What mpv can do for a game (games/probe.sh, borg, 2026-12-07)
 
