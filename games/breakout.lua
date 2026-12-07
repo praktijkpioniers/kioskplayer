@@ -9,8 +9,10 @@
 -- Everything is drawn in ONE ASS overlay on a 1920x1080 virtual screen, redrawn every tick.
 
 local mp = require "mp"
+package.path = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "?.lua;" .. package.path
+local A = require "arcade"
 
-local W, H = 1920, 1080
+local W, H = A.W, A.H
 local TOP = 90                                  -- HUD band
 local COLS, ROWS = 14, 8
 local BX0, BX1, BY0 = 60, W - 60, 150           -- brick field
@@ -20,21 +22,15 @@ local PW, PH, PY = 230, 24, 1000                -- paddle
 local PADDLE_V = 1500
 local R = 13                                    -- ball radius
 local V0, VMAX = 720, 1350
-local ROW_COLOURS = { "3B3BE8", "2F7FF0", "28B8F2", "36D9C8", "4FD15E", "D9B23A", "D96A3A", "C24FB8" }  -- BGR
+local ROW_COLOURS = { "E83B3B", "F07F2F", "F2B828", "C8D936", "5ED14F", "3AB2D9", "3A6AD9", "B84FC2" }
 local ROW_POINTS = { 7, 7, 5, 5, 3, 3, 1, 1 }
-
-local ov = mp.create_osd_overlay("ass-events")
-ov.res_x, ov.res_y = W, H
 
 -- ── state ──
 local G = {}
-local held = { left = false, right = false }
-local nudge = { left = 0, right = 0 }           -- a bare key "press" (no down/up): move a moment
-local last_input = -1e9
-local meter, per_object = false, false
+local per_object = false
 local stress = {}
 
-local function now() return mp.get_time() end
+local now = A.now
 
 local function new_bricks()
     local b = {}
@@ -175,7 +171,7 @@ local function update(dt)
     if G.auto then
         dir = auto_dir()
     else
-        dir = ((held.right or nudge.right > t) and 1 or 0) - ((held.left or nudge.left > t) and 1 or 0)
+        dir = A.dir()
     end
     G.px = math.max(PW / 2, math.min(W - PW / 2, G.px + dir * PADDLE_V * dt))
 
@@ -205,7 +201,7 @@ local function update(dt)
         new_game(true)
     end
     -- a real player who walked off: the robot takes over
-    if not G.auto and t - last_input > 45 and G.state ~= "over" then new_game(true) end
+    if not G.auto and A.idle() > 45 and G.state ~= "over" then new_game(true) end
 
     for i = #G.parts, 1, -1 do
         local p = G.parts[i]
@@ -217,43 +213,16 @@ local function update(dt)
 end
 
 -- ── drawing ──
-local function rect(x, y, w, h)
-    return string.format("m %d %d l %d %d %d %d %d %d ", x, y, x + w, y, x + w, y + h, x, y + h)
-end
-
-local K = 0.5523
-local function circle(x, y, r)
-    local k = r * K
-    return string.format("m %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d ",
-        x + r, y, x + r, y + k, x + k, y + r, x, y + r, x - k, y + r, x - r, y + k, x - r, y,
-        x - r, y - k, x - k, y - r, x, y - r, x + k, y - r, x + r, y - k, x + r, y)
-end
-
-local function shape(col, path, alpha)
-    return string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}%s{\\p0}", col, alpha or "00", path)
-end
-
-local function text(x, y, an, size, col, s)
-    return string.format("{\\an%d\\pos(%d,%d)\\fs%d\\bord3\\shad0\\1c&H%s&\\3c&H000000&\\b1}%s", an, x, y, size, col, s)
-end
-
-local stats = { fps = 0, upd = 0, ren = 0, events = 0, bytes = 0 }
-local nobj = 0
-
-local function render()
-    local ev = {}
-    nobj = 0
-    local function put(col, path, alpha)
-        if path ~= "" then ev[#ev + 1] = shape(col, path, alpha) end
-    end
+local function draw(ev)
+    local function put(col, path) ev[#ev + 1] = A.shape(col, path) end
     -- bricks: one event per row colour (or one per brick, E)
     for r = 1, ROWS do
         local parts = {}
         for c = 1, COLS do
             local br = G.bricks[(r - 1) * COLS + c]
             if br.alive then
-                nobj = nobj + 1
-                local p = rect(br.x, br.y, br.w, br.h)
+                A.objects = A.objects + 1
+                local p = A.rect(br.x, br.y, br.w, br.h)
                 if per_object then put(ROW_COLOURS[r], p) else parts[#parts + 1] = p end
             end
         end
@@ -262,89 +231,48 @@ local function render()
     -- particles
     local pp = {}
     for _, p in ipairs(G.parts) do
-        nobj = nobj + 1
+        A.objects = A.objects + 1
         local s = 10 * p.t / 0.7 + 3
-        pp[p.row] = (pp[p.row] or "") .. rect(p.x - s / 2, p.y - s / 2, s, s)
+        pp[p.row] = (pp[p.row] or "") .. A.rect(p.x - s / 2, p.y - s / 2, s, s)
     end
     for r, p in pairs(pp) do put(ROW_COLOURS[r], p) end
     -- paddle, ball
-    put("F0F0F0", rect(G.px - PW / 2, PY, PW, PH))
-    nobj = nobj + 2
-    if G.state ~= "over" then put("FFFFFF", circle(G.ball.x, G.ball.y, R)) end
+    put("F0F0F0", A.rect(G.px - PW / 2, PY, PW, PH))
+    A.objects = A.objects + 2
+    if G.state ~= "over" then put("FFFFFF", A.circle(G.ball.x, G.ball.y, R)) end
     -- stress balls
     if #stress > 0 then
         local sp = {}
         for _, b in ipairs(stress) do
-            nobj = nobj + 1
-            local p = circle(b.x, b.y, R)
-            if per_object then put("40D0FF", p) else sp[#sp + 1] = p end
+            A.objects = A.objects + 1
+            local p = A.circle(b.x, b.y, R)
+            if per_object then put("FFD040", p) else sp[#sp + 1] = p end
         end
-        put("40D0FF", table.concat(sp))
+        put("FFD040", table.concat(sp))
     end
     -- HUD
-    put("303030", rect(0, TOP - 4, W, 4))
-    ev[#ev + 1] = text(40, 45, 4, 46, "FFFFFF", string.format("SCORE %d", G.score))
-    ev[#ev + 1] = text(W / 2, 45, 5, 46, "FFFFFF", "LEVEL " .. G.level)
-    ev[#ev + 1] = text(W - 40, 45, 6, 46, "FFFFFF", string.rep("● ", G.lives))
-    local t = now()
-    if G.auto and math.floor(t * 1.5) % 2 == 0 then
-        ev[#ev + 1] = text(W / 2, 700, 5, 72, "28D8FF", "DRUK OP EEN KNOP")
-    end
+    put("303030", A.rect(0, TOP - 4, W, 4))
+    ev[#ev + 1] = A.text(40, 45, 4, 46, "FFFFFF", string.format("SCORE %d", G.score))
+    ev[#ev + 1] = A.text(W / 2, 45, 5, 46, "FFFFFF", "LEVEL " .. G.level)
+    ev[#ev + 1] = A.text(W - 40, 45, 6, 46, "FFFFFF", string.rep("● ", G.lives))
+    if G.auto then A.attract_text(ev) end
     if G.state == "over" then
-        ev[#ev + 1] = text(W / 2, 600, 5, 110, "3B3BE8", "GAME OVER")
-        ev[#ev + 1] = text(W / 2, 720, 5, 60, "FFFFFF", "SCORE " .. G.score)
+        ev[#ev + 1] = A.text(W / 2, 600, 5, 110, "E83B3B", "GAME OVER")
+        ev[#ev + 1] = A.text(W / 2, 720, 5, 60, "FFFFFF", "SCORE " .. G.score)
     end
-    if G.msg and t < G.msg_t then ev[#ev + 1] = text(W / 2, 700, 5, 90, "FFFFFF", G.msg) end
-    if meter then
-        ev[#ev + 1] = text(W - 30, H - 30, 3, 30, "40FF40", string.format(
-            "%.0f fps  update %.2f ms  render %.2f ms  objects %d  events %d  ass %d kB",
-            stats.fps, stats.upd * 1000, stats.ren * 1000, nobj, stats.events, stats.bytes / 1024))
-    end
-    ov.data = table.concat(ev, "\n")
-    stats.events, stats.bytes = #ev, #ov.data
-    ov:update()
+    if G.msg and now() < G.msg_t then ev[#ev + 1] = A.text(W / 2, 700, 5, 90, "FFFFFF", G.msg) end
 end
 
--- ── loop ──
-local last, acc_n, acc_t, log_t = now(), 0, 0, now()
-local function tick()
-    local t0 = now()
-    local dt = math.min(0.05, t0 - last)
-    last = t0
-    update(dt)
-    local t1 = now()
-    render()
-    local t2 = now()
-    stats.upd = stats.upd * 0.9 + (t1 - t0) * 0.1
-    stats.ren = stats.ren * 0.9 + (t2 - t1) * 0.1
-    acc_n, acc_t = acc_n + 1, acc_t + dt
-    if acc_t >= 0.5 then stats.fps, acc_n, acc_t = acc_n / acc_t, 0, 0 end
-    if t0 - log_t >= 5 then
-        log_t = t0
-        mp.msg.info(string.format("stats fps=%.1f update=%.2fms render=%.2fms objects=%d events=%d bytes=%d",
-            stats.fps, stats.upd * 1000, stats.ren * 1000, nobj, stats.events, stats.bytes))
+-- ── the two buttons ──
+local function press()
+    local t = now()
+    if G.auto or G.state == "over" then
+        new_game(false)
+    elseif G.state == "serve" and G.serve_t - t > 0.3 then
+        G.serve_t = t + 0.3                        -- a press serves sooner
     end
 end
 
--- ── input: the two buttons ──
-local function button(side)
-    return function(e)
-        local t = now()
-        last_input = t
-        if e.event == "down" then held[side] = true
-        elseif e.event == "up" then held[side] = false
-        else nudge[side] = t + 0.15 end
-        if e.event ~= "up" and (G.auto or G.state == "over") then
-            new_game(false)
-            last_input = t
-        elseif e.event ~= "up" and G.state == "serve" and G.serve_t - t > 0.3 then
-            G.serve_t = t + 0.3                    -- a press serves sooner
-        end
-    end
-end
-for _, k in ipairs({ "LEFT", "a" }) do mp.add_forced_key_binding(k, "bo-left-" .. k, button("left"), { complex = true }) end
-for _, k in ipairs({ "RIGHT", "l" }) do mp.add_forced_key_binding(k, "bo-right-" .. k, button("right"), { complex = true }) end
-mp.add_forced_key_binding("f", "bo-meter", function() meter = not meter end)
 mp.add_forced_key_binding("e", "bo-per-object", function() per_object = not per_object end)
 mp.add_forced_key_binding("s", "bo-stress", function()
     for _ = 1, 50 do
@@ -352,7 +280,6 @@ mp.add_forced_key_binding("s", "bo-stress", function()
         stress[#stress + 1] = { x = math.random(100, W - 100), y = math.random(TOP + 400, H - 100),
                                 vx = 600 * math.cos(a), vy = 600 * math.sin(a) }
     end
-    meter = true
 end)
 mp.add_forced_key_binding("S", "bo-stress-clear", function() stress = {} end)
 -- for scripted tests: script-message breakout-stress N, breakout-meter on|off
@@ -364,9 +291,7 @@ mp.register_script_message("breakout-stress", function(n)
                                 vx = 600 * math.cos(a), vy = 600 * math.sin(a) }
     end
 end)
-mp.register_script_message("breakout-meter", function(v) meter = v ~= "off" end)
 mp.register_script_message("breakout-per-object", function(v) per_object = v ~= "off" end)
 
-math.randomseed(os.time())
-new_game(true)
-mp.add_periodic_timer(1 / 60, tick)
+A.run{ name = "breakout", update = update, draw = draw, press = press,
+       reset = function() new_game(true) end }
