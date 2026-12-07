@@ -52,3 +52,58 @@ Keys: LEFT / RIGHT (the two buttons; also `a` / `l`), `F` = frame-time meter,
   Lua itself is cheap (physics 1.3 ms for 1000 balls); the cost is building the ASS string and
   libass rasterising it. Merging shapes into few events is the big lever (3000: 55 vs 22 fps).
   Still to do: the same on a Pi 4 (museum player hardware), expect a few times slower.
+
+### What mpv can do for a game (games/probe.sh, borg, 2026-12-07)
+
+Frames that really reach the screen (x11grab at 60 fps, unique frames counted):
+
+| situation | on screen | mpv CPU |
+|--|--|--|
+| ASS game at 60 Hz, `--idle` (no file) | 60 fps | 4 % |
+| ASS game over a still / stream, **paused** | 60 fps | 5 % |
+| ASS game over a 5 fps stream, playing | ~41 fps | 4 % |
+| ASS game over a **playing video** (25 fps) | **25 fps** | 11 % |
+| 20 bitmap sprites (overlay-add) at 60 Hz, paused | 60 fps | 21 % |
+| 60 bitmap sprites at 60 Hz, paused | 60 fps | ~100 % |
+
+- **A game needs the video paused, or nothing loaded.** While a video plays, mpv repaints
+  the overlay only when the video has a new frame. A paused frame or a still makes a fine backdrop.
+- **Shapes and text: ASS.** Vector shapes, any font size, outlines, alpha. Hundreds of objects are
+  cheap if each colour is one event. Pixel-art (invaders) can be drawn as ASS squares.
+- **Bitmaps: `overlay-add`.** At most 63 ids. Each update repaints the whole screen and costs CPU
+  (60 sprites at 60 Hz = one core), and the image must be a raw BGRA file (themes.py makes those).
+  Fine for a few big sprites (a ship, a logo, a photo); not for a swarm.
+- **Input:** key bindings with `complex = true` give down / up / repeat: hold-to-move works.
+  The GPIO buttons and the tag reader can reach the game as key presses (`keydown`/`keyup`
+  over IPC) or as script-messages.
+- **Sound:** no mixer in Lua. A subprocess per effect (`paplay` / `aplay` / `mpv --no-video`) is
+  non-blocking (spawn < 0.1 ms in Lua), fine for blips. The video's own audio track = music.
+  Unknown yet: do the museum players have their audio on?
+- **Network:** Lua has no sockets, but `mp.command_native_async` + `curl` fetches JSON without
+  blocking (local server: 50 ms), and `utils.parse_json` reads it. mpv plays http(s) video and
+  images straight from a URL.
+- **Files:** `io.open` + `utils.format_json` work (high scores). Careful: `format_json` refuses
+  some tables (returned nil on a bare array of tables here), always check its result.
+- **Robustness:** one Lua error kills the whole script (the game stops, mpv plays on).
+  Handlers should be wrapped in `pcall` and the player should notice a dead game.
+- **Hand-over:** the player can load a game at run time (`load-script` over IPC) and talk to it
+  with `script-message`; what the game sends with `mp.commandv("script-message", ...)` arrives at
+  the player's IPC connection as a `client-message` event. Tested both ways.
+
+### 'Cloud' / personalised content: what it would take
+
+The Python player stays in charge; the game only draws and reads buttons.
+
+1. **A new screen use, switched by a tag.** Admin tags already run actions (`ADMIN_ACTIONS`,
+   now only `themes:*`). Add e.g. `games` / `play:<name>` / `show:<url>`. The player pauses its
+   video, `load-script`s the game and sends `game-start {tag, game, settings}`. On `game-over`,
+   or after a time-out, it unloads the game and goes back to its own loop.
+2. **Per tag, from the server.** The tag registry (`tag_registry_url`, already live) answers
+   per tag. It can also say what the tag *does*: a language (today), a game, a puzzle step, a
+   video URL. The puzzle idea is then: tag → registry → "play this clip / open this game".
+3. **Content cache.** Fetch JSON and media in Python, keep a local copy and play from disk.
+   Then a slow or missing network doesn't stall a game or a screen in the museum.
+4. **Results back.** Game → `script-message game-result {...}` → player → server (score, puzzle
+   step solved, per tag). Only tag ids, no names on the server unless the museum wants it.
+5. **Buttons:** the player passes GPIO presses on as `keydown` / `keyup` while a game runs,
+   instead of short / long.
