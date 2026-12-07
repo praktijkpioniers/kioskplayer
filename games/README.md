@@ -66,6 +66,12 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   Globe from Natural Earth (`tools/retroscoop_world.py` -> `retroscoop_world.lua`); paintings
   from homeAI (`ART_SPEC=games/art/retroscoop_art.json tools/pinball_art.py request|fetch`),
   loaded as the paused file and zoomed by mpv; vector stand-ins without them.
+  Pick your own time: `retroscoop_content.json` lists what there is to see, tagged by year (Romans,
+  Dorestad, the 1421 flood, the Eighty Years' War, the new Waterlinie, 1953, the Moon race). The game
+  finds the real star that sees it now (HYG catalogue, `tools/retroscoop_stars.py` ->
+  `retroscoop_stars.lua`: named stars visible from Holland, with distance, colour, constellation) and
+  the player walks the star map nearer/further - each star shows its name, distance and the year it
+  sees. Add an item to the JSON and it is in the game. Test: `script-message retroscoop-test RRRRL 1`.
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button

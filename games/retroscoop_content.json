@@ -1,0 +1,89 @@
+{
+  "_doc": [
+    "What the Retroscoop can show, tagged by year. The game finds the real star that sees it now:",
+    "a star N light years away sees the Earth of N years ago. year = the moment; from/to = the years",
+    "the lines are true for (a star whose light left in that window will do). lon/lat = where to look.",
+    "img = a painting in games/art/<img>.png (homeAI, see retroscoop_art.json); without it a stand-in.",
+    "Facts kept general; check with the museum before relying on a line. Year 0 and below = v.Chr.",
+    "The Waterlinie of 1672 is not in this list: that is planet Ooglo, the story's own."
+  ],
+  "items": [
+    {
+      "key": "romeinen", "year": 47, "from": 15, "to": 260,
+      "title": "De Romeinen aan de Rijn", "short": "ROMEINEN",
+      "place": "Nijmegen", "lon": 5.86, "lat": 51.84,
+      "img": "romeinen",
+      "lines": [
+        "De Rijn is de grens van het Romeinse Rijk: de Limes.",
+        "Langs de rivier staan forten en wachttorens.",
+        "Nijmegen heet hier nog Noviomagus."
+      ]
+    },
+    {
+      "key": "dorestad", "year": 800, "from": 700, "to": 830,
+      "title": "Dorestad, handelsstad aan de Rijn", "short": "DORESTAD",
+      "place": "Dorestad", "lon": 5.34, "lat": 51.97,
+      "img": "dorestad",
+      "lines": [
+        "Dorestad, bij Wijk bij Duurstede: een grote handelsstad.",
+        "Schepen brengen wijn, molenstenen en zwaarden.",
+        "Straks komen de Vikingen. Dan is het gedaan."
+      ]
+    },
+    {
+      "key": "vloed", "year": 1421, "from": 1422, "to": 1470,
+      "title": "Na de Sint-Elisabethsvloed", "short": "DE GROTE VLOED",
+      "place": "Biesbosch", "lon": 4.80, "lat": 51.74,
+      "img": "vloed",
+      "lines": [
+        "In 1421 braken hier de dijken: de Sint-Elisabethsvloed.",
+        "Waar dorpen stonden, is nu water en riet.",
+        "Zo ontstaat de Biesbosch."
+      ]
+    },
+    {
+      "key": "tachtig", "year": 1600, "from": 1574, "to": 1648,
+      "title": "De Tachtigjarige Oorlog", "short": "TACHTIGJARIGE OORLOG",
+      "place": "Leiden", "lon": 4.49, "lat": 52.16,
+      "img": "tachtig",
+      "lines": [
+        "Holland vecht tegen de koning van Spanje.",
+        "In 1574 zette Leiden het land onder water. De Spanjaarden vluchtten.",
+        "Water als wapen: dat onthouden ze hier goed."
+      ]
+    },
+    {
+      "key": "nieuwelinie", "year": 1815, "from": 1815, "to": 1870,
+      "title": "De Nieuwe Hollandse Waterlinie", "short": "NIEUWE WATERLINIE",
+      "place": "Utrecht", "lon": 5.12, "lat": 52.09,
+      "img": "nieuwelinie",
+      "lines": [
+        "Na Napoleon bouwt Nederland een nieuwe Waterlinie.",
+        "Van Muiden tot de Biesbosch: forten, sluizen, dijken.",
+        "Bij gevaar gaat het land weer onder water."
+      ]
+    },
+    {
+      "key": "watersnood", "year": 1953, "from": 1953, "to": 1957,
+      "title": "Na de Watersnood", "short": "WATERSNOOD",
+      "place": "Zeeland", "lon": 3.95, "lat": 51.62,
+      "img": "watersnood",
+      "lines": [
+        "In februari 1953 brak de zee door de dijken.",
+        "Overal wordt gewerkt: dijken dicht, huizen terug.",
+        "Dit mag nooit meer: straks komen de Deltawerken."
+      ]
+    },
+    {
+      "key": "maan", "year": 1969, "from": 1966, "to": 1972,
+      "title": "De race naar de maan", "short": "NAAR DE MAAN",
+      "place": "Nederland", "lon": 5.2, "lat": 52.2,
+      "img": "maan",
+      "lines": [
+        "Mensen bouwen raketten. Iedereen wil naar de maan.",
+        "In juli 1969 lopen de eerste mensen op de maan.",
+        "Half Nederland kijkt 's nachts mee op tv."
+      ]
+    }
+  ]
+}

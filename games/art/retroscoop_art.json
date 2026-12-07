@@ -61,6 +61,76 @@
    ],
    "alpha": false,
    "seeds": 3
+  },
+  {
+   "name": "romeinen",
+   "prompt": "the river Rhine in the Netherlands around the year 50: a Roman wooden fort with a palisade and watchtowers on a low hill above the wide river, Roman soldiers in red tunics on the bank, a small Roman river ship with oars, marshy green land, forest on the far bank, seen from a low hill, wide landscape view, painterly historical illustration, soft natural light, rich but calm colours, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "dorestad",
+   "prompt": "the early medieval trading town Dorestad on the river Rhine around the year 800: long wooden houses with thatched roofs, wooden jetties along the river, round-bellied cargo ships with one square sail, barrels and millstones on the quay, traders and boats, seen from a low hill, wide landscape view, painterly historical illustration, soft natural light, rich but calm colours, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "vloed",
+   "prompt": "the Netherlands in the 1420s after a great flood: a wide grey-blue inland sea with reeds and mudflats where villages stood, a lonely brick church tower sticking out of the water, tops of drowned willow trees, a small boat with fishermen, low clouds, seen from a low hill, wide landscape view, painterly historical illustration, soft natural light, rich but calm colours, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "tachtig",
+   "prompt": "the Dutch city Leiden around 1600: brick city walls and gates with a moat, church towers and a windmill on the rampart, flooded meadows around the city, small sailing boats on the water, an orange-white-blue flag on the gate, seen from a low hill, wide landscape view, painterly historical illustration, soft natural light, rich but calm colours, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "nieuwelinie",
+   "prompt": "the Dutch Water Line in the 1820s: a low grassy fort with brick gate and earth walls surrounded by a moat, wide meadows deliberately flooded with shallow water, a sluice in a dike, a windmill, a red-white-blue flag on the fort, cows on the dike, seen from a low hill, wide landscape view, painterly historical illustration, soft natural light, rich but calm colours, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "watersnood",
+   "prompt": "the Dutch province Zeeland in 1953 after the great flood: people repairing a broken dike with sandbags and clay, flooded farmland with farmhouses standing in the water, a small rowing boat, a red-white-blue flag, cold grey winter light, hopeful mood, seen from a low hill, wide landscape view, painterly historical illustration, soft natural light, rich but calm colours, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
+  },
+  {
+   "name": "maan",
+   "prompt": "a Dutch village street on a summer night in 1969: brick row houses with lit windows, television antennas on the roofs, families watching a television with a blue glow, a big bright full moon over the roofs, bicycles against the walls, seen from a low hill, wide landscape view, painterly historical illustration, soft natural light, rich but calm colours, highly detailed, no text, no letters, no frame",
+   "size": [
+    1344,
+    768
+   ],
+   "alpha": false,
+   "seeds": 3
   }
  ]
 }

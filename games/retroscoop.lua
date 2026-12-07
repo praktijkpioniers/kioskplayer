@@ -24,6 +24,8 @@ local msg = require "mp.msg"
 package.path = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "?.lua;" .. package.path
 local A = require "arcade"
 local WD = require "retroscoop_world"
+local ST = require "retroscoop_stars"
+local utils = require "mp.utils"
 
 local W, H = A.W, A.H
 local fmt = string.format
@@ -35,6 +37,21 @@ local LY = 354                                   -- Ooglo's distance in light ye
 local D2R = pi / 180
 local now = A.now
 local NO = {}
+
+-- what the Retroscoop looks through: planet Ooglo (the story's own, LY light years away) or a real
+-- star, found for an item of retroscoop_content.json (a star N light years away sees the Earth of
+-- N years ago, right now)
+local OOGLO = { name = "Ooglo", ly = LY, ooglo = true, lon = 5.15, lat = 52.25 }
+local VIEW = OOGLO
+local CONTENT = {}
+do
+    local f = io.open(DIR .. "retroscoop_content.json")
+    if f then
+        local d = utils.parse_json(f:read("*a") or "")
+        f:close()
+        CONTENT = (d and d.items) or {}
+    end
+end
 
 -- ════════════════════════ dates, the sun, the almanac ════════════════════════
 local MONTHS = { "januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september",
@@ -48,11 +65,37 @@ end
 local function leap(y) return (y % 4 == 0 and y % 100 ~= 0) or y % 400 == 0 end
 local function seen()                        -- the date and time the light now arriving at Ooglo left
     local t = os.date("*t")
-    local y, d = t.year - LY, t.day
+    local y, d = t.year - VIEW.ly, t.day
     if t.month == 2 and d == 29 and not leap(y) then d = 28 end
     return { year = y, month = t.month, day = d, hour = t.hour, min = t.min, now = t.year }
 end
-local function seen_text(s) return fmt("%s %d %s %d", DAYS[weekday(s.year, s.month, s.day) + 1], s.day, MONTHS[s.month], s.year) end
+local function year_text(y) if y <= 0 then return fmt("%d v.Chr.", 1 - y) end return tostring(y) end
+local function seen_text(s) return fmt("%s %d %s %s", DAYS[weekday(s.year, s.month, s.day) + 1], s.day, MONTHS[s.month], year_text(s.year)) end
+
+-- the star for an item: its light left the Earth in the item's years (from..to); the closer to the
+-- item's own year the better, and brighter (easier to find in the sky). None in the window: the closest.
+local function this_year() return os.date("*t").year end
+local function star_year(st) return this_year() - st[4] end
+local function in_window(st, it) local y = star_year(st); return y >= it.from and y <= it.to end
+local function match_star(it)
+    local tgt = max(1, this_year() - it.year)
+    local best, bs
+    for i, st in ipairs(ST.NAMED) do
+        local sc = (in_window(st, it) and 0 or 100) + 8 * abs(st[4] - tgt) / tgt + 0.35 * st[5] / 100
+        if not bs or sc < bs then best, bs = i, sc end
+    end
+    return best or 1
+end
+local function view_of(it, si)
+    local st = ST.NAMED[si]
+    return { name = st[1], ly = st[4], star = st, item = it, lon = it.lon, lat = it.lat }
+end
+local NOART = { Orion = true, Cassiopeia = true, Andromeda = true, Pegasus = true, Hercules = true, Perseus = true,
+                Cepheus = true, Eridanus = true }
+local function con_in(st)                       -- "in de Zwaan", "in Orion"
+    local c = ST.CON[st[7]] or st[7]
+    return (NOART[c] and "in " or "in de ") .. c
+end
 
 -- the sun right now: the point on the Earth where it stands overhead (equation of time ignored)
 local function subsolar()
@@ -372,7 +415,7 @@ do
     local r = rnd(42)
     for i = 1, 34 do CLOUDS[i] = { r() * 360 - 180, (r() - 0.5) * 140, 3 + r() * 7 } end
 end
--- o: lights (2026 city lights), y1672 (the coast of 1672), sun (true: the real sun now),
+-- o: lights (2026 city lights), coast_year (Zuiderzee, Haarlemmermeer as then), sun (true: the real sun now),
 -- night_alpha, clouds, land/ocean colours
 local function globe(out, cx, cy, R, lon0, lat0, o)
     o = o or NO
@@ -391,10 +434,13 @@ local function globe(out, cx, cy, R, lon0, lat0, o)
         if p then lp[#lp + 1] = p end
     end
     out[#out + 1] = sh(o.land or "4F7B3E", table.concat(lp), { bord = small and 1 or 2, bcol = o.coast or "9DB98A", balpha = 90 })
-    if o.y1672 and not small then
+    local cyr = o.coast_year
+    if cyr and cyr < 1950 and not small then        -- before the polders: the Zuiderzee, its islands
         local wp, ip = {}, {}
-        for _, r in ipairs(WD.WATER_1672) do wp[#wp + 1] = ring_path(r, cx, cy, R) end
-        for _, r in ipairs(WD.LAND_1672) do ip[#ip + 1] = ring_path(r, cx, cy, R) end
+        local function add(t, r) local p = ring_path(r, cx, cy, R); if p then t[#t + 1] = p end end
+        add(wp, WD.WATER_1672[1])
+        if cyr > 1500 and cyr < 1852 then add(wp, WD.WATER_1672[2]) end    -- the Haarlemmermeer
+        for _, r in ipairs(WD.LAND_1672) do add(ip, r) end
         out[#out + 1] = sh(o.ocean or "0D3766", table.concat(wp), { bord = 2, bcol = o.coast or "9DB98A", balpha = 90 })
         out[#out + 1] = sh(o.land or "4F7B3E", table.concat(ip), { bord = 2, bcol = o.coast or "9DB98A", balpha = 90 })
     end
@@ -1143,18 +1189,21 @@ local LINIE = { { 5.07, 52.33 }, { 5.04, 52.30 }, { 5.01, 52.20 }, { 4.95, 52.12
 local PLACES = { { "Amsterdam", 4.90, 52.40 }, { "Utrecht", 5.12, 52.09 }, { "Muiden", 5.07, 52.33 }, { "Gorinchem", 4.97, 51.83 },
                  { "Zuiderzee", 5.45, 52.62, true }, { "Haarlemmermeer", 4.62, 52.25, true } }
 SC.retro = {
-    enter = function(S) S.stage, S.from, S.zt = 0, 0, now() - 10 end,
+    enter = function(S)
+        S.stage, S.from, S.zt = 0, 0, now() - 10
+        S.zoom = { ZOOM[1], ZOOM[2], ZOOM[3], { R = ZOOM[4].R, lon = VIEW.lon, lat = VIEW.lat } }
+    end,
     update = function(S, dt)
         if S.mini and not S.done then
             local idle = now() - max(S.zt, S.mini_t)
             if (S.auto and idle > 2.6) or (not S.auto and idle > 9) then SC.retro.press(S) end
-            if S.stage >= #ZOOM - 1 and now() - S.zt > 3.2 then S.done = true end
+            if S.stage >= #S.zoom - 1 and now() - S.zt > 3.2 then S.done = true end
         elseif S.auto and not S.mini then
             S.mini, S.mini_t = true, now()
         end
     end,
     press = function(S)
-        if S.stage < #ZOOM - 1 and now() - S.zt > 2.6 then
+        if S.stage < #S.zoom - 1 and now() - S.zt > 2.6 then
             S.from, S.stage, S.zt = S.stage, S.stage + 1, now()
             if S.on_stage then S.on_stage(S.stage) end
         end
@@ -1163,11 +1212,12 @@ SC.retro = {
         out[#out + 1] = sh("000000", rect(0, 0, W, H))
         local cx, cy = 960, 500
         local f = ease((now() - S.zt) / 2.6)
-        local a, b = ZOOM[S.from + 1], ZOOM[S.stage + 1]
+        local a, b = S.zoom[S.from + 1], S.zoom[S.stage + 1]
         local R = math.exp(lerp(math.log(a.R), math.log(b.R), f))
         local lon, lat = lerp(a.lon, b.lon, f), lerp(a.lat, b.lat, f)
         stars(out, 0, 0, 60)
         local night = holland_night()
+        local sy = seen().year
         if R < 8 then
             local sp = {}
             for i = 0, 5 do
@@ -1177,8 +1227,15 @@ SC.retro = {
             out[#out + 1] = sh("CFE6FF", table.concat(sp), { alpha = 120, blur = 3 })
             out[#out + 1] = sh("CFE6FF", circle(cx, cy, 10), { alpha = 60, blur = 8 })
         end
-        globe(out, cx, cy, R, lon, lat, { y1672 = true, lights = false, night_alpha = night and 110 or 75 })
-        if R > 6000 then
+        globe(out, cx, cy, R, lon, lat, { coast_year = sy, lights = sy >= 1900, night_alpha = night and 110 or 75 })
+        if R > 6000 and not VIEW.ooglo then
+            local k = ease((R - 6000) / 7000)
+            proj_setup(lon, lat)
+            local px, py = proj(VIEW.lon, VIEW.lat)
+            local X, Y = cx + R * px, cy - R * py
+            out[#out + 1] = ln("FFE08A", circle(X, Y, 40 + 6 * sin(now() * 4)), 3, { alpha = 255 - 200 * k })
+            out[#out + 1] = tx(X + 54, Y, 4, 30, "FFFFFF", VIEW.item.place, { bold = true, alpha = 255 - 255 * k, bord = 3, balpha = 100 })
+        elseif R > 6000 then
             local k = ease((R - 6000) / 7000)
             proj_setup(lon, lat)
             local lp = {}
@@ -1212,10 +1269,10 @@ SC.retro = {
         -- readouts
         local s = seen()
         local mono = { font = MONO }
-        out[#out + 1] = tx(70, 80, 7, 26, "E8C25A", "RETROSCOOP · OOGLO", { font = MONO, sp = 4 })
-        out[#out + 1] = tx(70, 130, 7, 24, "C9B07A", "doel: AARDE\\Nafstand: 354 lichtjaar\\Nvergroting: x" .. fmt("%.0f", R * 30), mono)
+        out[#out + 1] = tx(70, 80, 7, 26, "E8C25A", "RETROSCOOP · " .. VIEW.name:upper(), { font = MONO, sp = 4 })
+        out[#out + 1] = tx(70, 130, 7, 24, "C9B07A", fmt("doel: AARDE\\Nafstand: %d lichtjaar\\Nvergroting: x%.0f", VIEW.ly, R * 30), mono)
         out[#out + 1] = tx(W - 70, 80, 9, 24, "C9B07A", "dit licht vertrok op\\N" .. seen_text(s) .. "\\Nom " .. fmt("%02d:%02d", s.hour, s.min), mono)
-        if night and R > 300 then out[#out + 1] = tx(W - 70, 230, 9, 24, "7CFFAE", "NACHT IN HOLLAND · geen enkel lampje", mono) end
+        if night and R > 300 and sy < 1880 then out[#out + 1] = tx(W - 70, 230, 9, 24, "7CFFAE", "NACHT IN HOLLAND · geen enkel lampje", mono) end
     end,
 }
 
@@ -1236,7 +1293,7 @@ local function live_hud(out, t)
     local s = seen()
     if floor(now() * 1.4) % 2 == 0 then out[#out + 1] = sh("FF2020", circle(84, 76, 14), { blur = 2 }) end
     out[#out + 1] = tx(110, 76, 4, 40, "FFFFFF", "LIVE", { font = MONO, bold = true, bord = 3, balpha = 100 })
-    out[#out + 1] = tx(250, 76, 4, 26, "FFFFFF", "via quantumlijn · 354 lichtjaar · RETROSCOOP", { font = MONO, bord = 3, balpha = 100 })
+    out[#out + 1] = tx(250, 76, 4, 26, "FFFFFF", fmt("via quantumlijn · %d lichtjaar · RETROSCOOP%s", VIEW.ly, VIEW.ooglo and "" or (" " .. VIEW.name:upper())), { font = MONO, bord = 3, balpha = 100 })
     out[#out + 1] = tx(W - 60, 76, 6, 34, "FFFFFF", seen_text(s) .. fmt("  %02d:%02d", s.hour, s.min), { font = MONO, bold = true, bord = 3, balpha = 100 })
     local c = {}
     for _, q in ipairs({ { 40, 40, 1, 1 }, { W - 40, 40, -1, 1 }, { 40, H - 40, 1, -1 }, { W - 40, H - 40, -1, -1 } }) do
@@ -1278,6 +1335,296 @@ SC.linie = {
     end,
 }
 
+-- ════ the star map: every star sees another year ════
+-- the real sky (HYG), stereographic around the chosen star, east to the left as on a star chart; a
+-- ruler of distances on top: further away = longer ago. The player picks a time, then walks the
+-- stars nearer/further until one sees that time.
+local SKY = {}
+local function sky_setup(ra0, dec0) SKY.ra0, SKY.sd0, SKY.cd0 = ra0 * D2R, sin(dec0 * D2R), cos(dec0 * D2R) end
+local function sky_xy(ra, dec)
+    local d, h = dec * D2R, ra * D2R - SKY.ra0
+    local sd, cd, ch = sin(d), cos(d), cos(h)
+    local c = SKY.sd0 * sd + SKY.cd0 * cd * ch
+    if c < 0.15 then return nil end
+    local k = 2 / (1 + c)
+    return -k * cd * sin(h), k * (SKY.cd0 * sd - SKY.sd0 * cd * ch)
+end
+local function star_col(ci)                     -- B-V colour index -> the colour of the star
+    if ci < 0 then return "AFC8FF" elseif ci < 0.3 then return "D6E2FF" elseif ci < 0.6 then return "FFF6E8"
+    elseif ci < 1.0 then return "FFE2A8" elseif ci < 1.4 then return "FFC27A" else return "FF9A5A" end
+end
+local NAMED_IDX = {}
+for i, st in ipairs(ST.NAMED) do NAMED_IDX[st[1]] = i end
+local RUL = { x0 = 230, x1 = 1690, y = 150, l0 = math.log(4), l1 = math.log(2500) }
+local function rul_x(ly) return RUL.x0 + (RUL.x1 - RUL.x0) * (math.log(max(4, min(2500, ly))) - RUL.l0) / (RUL.l1 - RUL.l0) end
+local MAP_X, MAP_Y, MAP_S = 1000, 430, 1000     -- where the chosen star sits; px per unit
+
+SC.starmap = {
+    enter = function(S)
+        S.phase = S.auto and "tour" or "idle"
+        S.ei, S.tour_t = 1, now()
+        S.si = (#CONTENT > 0) and match_star(CONTENT[1]) or NAMED_IDX["Polaris"] or 1
+        if S.auto then S.era = CONTENT[1] end
+        local st = ST.NAMED[S.si]
+        S.ra, S.dec = st[2] / 100 - 25, st[3] / 100 + 8
+    end,
+    step = function(S, d)
+        local n = max(1, min(#ST.NAMED, S.si + d))
+        if n ~= S.si then S.si, S.moved = n, now() end
+    end,
+    press = function(S, side)
+        if S.phase == "era" and not S.done then
+            if side == "left" then S.ei, S.era_t = S.ei % #CONTENT + 1, now()
+            else S.era, S.done = CONTENT[S.ei], true end
+        elseif S.phase == "star" and not S.done then
+            SC.starmap.step(S, side == "left" and -1 or 1)
+            S.hold_t, S.acc = now() + 0.35, 0
+        end
+    end,
+    update = function(S, dt)
+        local t = now()
+        if S.phase == "tour" and #CONTENT > 0 then           -- the trailer: era after era, to its star
+            if t - S.tour_t > 3.4 then
+                S.tour_t, S.ei = t, S.ei % #CONTENT + 1
+                S.era, S.si = CONTENT[S.ei], match_star(CONTENT[S.ei])
+            end
+        elseif S.phase == "era" and S.mini and not S.done then
+            if G.test and t - S.mini_t > 2 then S.ei = min(#CONTENT, G.test.era) ; S.era, S.done = CONTENT[S.ei], true end
+            if t - S.mini_t > 26 and A.idle() > 15 then S.era, S.done = CONTENT[S.ei], true end
+        elseif S.phase == "star" and S.mini and not S.done then
+            local held = A.down("left") and -1 or (A.down("right") and 1 or 0)
+            if held ~= 0 and S.hold_t and t > S.hold_t then  -- held: faster and faster
+                S.acc = (S.acc or 0) + min(30, 5 + (t - S.hold_t) * 12) * dt
+                while S.acc >= 1 do S.acc = S.acc - 1; SC.starmap.step(S, held) end
+            end
+            if (t - S.mini_t > (G.test and 3 or 18) and A.idle() > (G.test and 0 or 8)) or t - S.mini_t > 50 then
+                S.help = true                                -- the autopilot walks to the best star
+                local goal = match_star(S.era)
+                if S.si ~= goal and t - (S.moved or 0) > 0.06 then SC.starmap.step(S, goal > S.si and 1 or -1) end
+            end
+            if in_window(ST.NAMED[S.si], S.era) and held == 0 and t - (S.moved or S.mini_t) > 1.2 then
+                S.done, S.lock = true, t
+            end
+        end
+        local st = ST.NAMED[S.si]                            -- glide to the chosen star
+        local k = min(1, dt * 3.2)
+        local dra = ((st[2] / 100 - S.ra + 540) % 360) - 180
+        S.ra = (S.ra + dra * k) % 360
+        S.dec = S.dec + (st[3] / 100 - S.dec) * k
+    end,
+    draw = function(out, S, t)
+        out[#out + 1] = sh("02040C", rect(0, 0, W, H))
+        out[#out + 1] = sh("0C1838", ellipse(1100, 560, 1000, 620), { alpha = 150, blur = 60 })
+        sky_setup(S.ra, S.dec)
+        -- the sky behind: the stars brighter than mag 5, by colour
+        local bk, F = {}, ST.FIELD
+        for i = 1, #F, 4 do
+            local x, y = sky_xy(F[i] / 100, F[i + 1] / 100)
+            if x then
+                local X, Y = MAP_X + x * MAP_S, MAP_Y - y * MAP_S
+                if X > -5 and X < W + 5 and Y > 230 and Y < H + 5 then
+                    local c = star_col(F[i + 3] / 100)
+                    local b = bk[c]; if not b then b = {}; bk[c] = b end
+                    local r = max(1, 3.4 - F[i + 2] / 100 * 0.55)
+                    b[#b + 1] = r < 1.6 and rect(X, Y, 2, 2) or circle(X, Y, r)
+                end
+            end
+        end
+        for c, b in pairs(bk) do out[#out + 1] = sh(c, table.concat(b), { alpha = 90 }) end
+        -- the named stars, the stick figures
+        local P = {}
+        for i, st in ipairs(ST.NAMED) do
+            local x, y = sky_xy(st[2] / 100, st[3] / 100)
+            if x then P[i] = { MAP_X + x * MAP_S, MAP_Y - y * MAP_S } end
+        end
+        local lp = {}
+        for _, l in ipairs(ST.LINES) do
+            local a, b = P[NAMED_IDX[l[1]]], P[NAMED_IDX[l[2]]]
+            if a and b and a[2] > 230 and b[2] > 230 then lp[#lp + 1] = seg(a[1], a[2], b[1], b[2], 2) end
+        end
+        out[#out + 1] = sh("5F86D8", table.concat(lp), { alpha = 160 })
+        local nb, labels = {}, {}
+        local era = S.era
+        local sp = P[S.si] or { MAP_X, MAP_Y }                -- keep clear of the chosen star's label
+        local function free(x, y) return not (x > sp[1] - 60 and x < sp[1] + 720 and y > sp[2] - 160 and y < sp[2] + 110) end
+        for i, st in ipairs(ST.NAMED) do
+            local p = P[i]
+            if p and p[1] > -20 and p[1] < W + 20 and p[2] > 236 and p[2] < H + 20 then
+                local m = st[5] / 100
+                local c = (era and in_window(st, era)) and "7CFFAE" or star_col(st[6] / 100)
+                local b = nb[c]; if not b then b = {}; nb[c] = b end
+                b[#b + 1] = circle(p[1], p[2], max(2, 7.5 - m * 1.4))
+                if m < 2.7 and i ~= S.si and #labels < 26 and free(p[1], p[2]) then
+                    labels[#labels + 1] = tx(p[1] + 11, p[2] - 3, 1, 19, "8FA6D0", st[1] .. "  " .. st[4] .. " lj", { alpha = 120 })
+                end
+            end
+        end
+        for c, b in pairs(nb) do out[#out + 1] = sh(c, table.concat(b), { blur = 1 }) end
+        for _, l in ipairs(labels) do out[#out + 1] = l end
+        -- the chosen star
+        local st = ST.NAMED[S.si]
+        local p = P[S.si] or { MAP_X, MAP_Y }
+        local ok = era and in_window(st, era)
+        local col = ok and "7CFFAE" or "FFE08A"
+        local pul = 0.5 + 0.5 * sin(t * 5)
+        out[#out + 1] = sh(star_col(st[6] / 100), circle(p[1], p[2], 18 + 5 * pul), { alpha = 110, blur = 12 })
+        out[#out + 1] = ln(col, circle(p[1], p[2], 36 + (S.lock and 0 or 4 * pul)), 3, { alpha = 30 })
+        local tk = {}
+        for i = 0, 3 do
+            local a = i * pi / 2 + pi / 4
+            tk[#tk + 1] = seg(p[1] + cos(a) * 48, p[2] + sin(a) * 48, p[1] + cos(a) * 70, p[2] + sin(a) * 70, 3)
+        end
+        out[#out + 1] = sh(col, table.concat(tk), { alpha = 40 })
+        local lx, ly = p[1] + 92, p[2] - 84
+        glow(out, lx, ly, 7, 54, "FFFFFF", st[1], { bold = true })
+        out[#out + 1] = tx(lx, ly + 66, 7, 30, "C9D6F0", fmt("%d lichtjaar  ·  %s", st[4], con_in(st)), { font = MONO, bord = 3, balpha = 80 })
+        glow(out, lx, ly + 110, 7, 38, col, "ziet nu: jaar " .. year_text(star_year(st)), { font = MONO, bold = true })
+        if S.lock then
+            local k = ease((now() - S.lock) / 0.5)
+            out[#out + 1] = ln("7CFFAE", circle(p[1], p[2], 36 + 160 * k), 4, { alpha = 255 * k })
+        end
+        -- the ruler: how far = how long ago
+        out[#out + 1] = sh("02040C", rect(0, 0, W, 236), { alpha = 40 })
+        out[#out + 1] = sh("2A3A60", rect(0, 235, W, 2), { alpha = 60 })
+        local rt = {}
+        for _, s2 in ipairs(ST.NAMED) do rt[#rt + 1] = rect(rul_x(s2[4]), RUL.y - 9, 2, 18) end
+        out[#out + 1] = sh("6F86B8", table.concat(rt), { alpha = 130 })
+        out[#out + 1] = sh("6F86B8", rect(RUL.x0, RUL.y, RUL.x1 - RUL.x0, 2), { alpha = 50 })
+        for _, v in ipairs({ 10, 100, 1000 }) do
+            local x = rul_x(v)
+            out[#out + 1] = sh("C9D6F0", rect(x - 1, RUL.y - 16, 3, 32), { alpha = 60 })
+            out[#out + 1] = tx(x, RUL.y - 24, 2, 22, "9FB4DA", v .. " lichtjaar", { font = MONO })
+            out[#out + 1] = tx(x, RUL.y + 26, 8, 22, "FFE08A", "jaar " .. year_text(this_year() - v), { font = MONO, alpha = 50 })
+        end
+        out[#out + 1] = tx(RUL.x0 - 30, RUL.y, 6, 22, "9FB4DA", "dichtbij\\Nnu", { font = MONO, alpha = 70 })
+        out[#out + 1] = tx(RUL.x1 + 30, RUL.y, 4, 22, "9FB4DA", "ver weg\\Nlang geleden", { font = MONO, alpha = 70 })
+        if era then
+            local xa, xb = rul_x(this_year() - era.to), rul_x(this_year() - era.from)
+            out[#out + 1] = sh("FFC94A", rect(xa, RUL.y - 18, max(5, xb - xa), 36), { alpha = 150 })
+            out[#out + 1] = tx((xa + xb) / 2, RUL.y - 54, 2, 24, "FFC94A", era.short, { font = MONO, bold = true, bord = 3, balpha = 60 })
+        end
+        local mx = rul_x(st[4])
+        out[#out + 1] = sh(col, poly({ mx, RUL.y + 12, mx - 13, RUL.y + 36, mx + 13, RUL.y + 36 }), { bord = 2, bcol = "000000", balpha = 120 })
+        out[#out + 1] = tx(30, 30, 7, 24, "6F86B8", "STERRENKAART · ZIEZO'S RETROSCOPEN", { font = MONO, sp = 3, alpha = 40 })
+        -- the trailer: which time this star sees
+        if S.phase == "tour" and era then
+            out[#out + 1] = tx(lx, ly + 162, 7, 34, "FFC94A", "→ " .. era.title, { bold = true, bord = 3, balpha = 80 })
+        end
+        -- choosing a time: a card, and the two buttons
+        if S.phase == "era" and #CONTENT > 0 then
+            local it = S.era or CONTENT[S.ei]
+            local k = ease((now() - (S.era_t or 0)) / 0.35)
+            local x0, y0 = 1290, 600
+            out[#out + 1] = sh("070B14", rect(x0, y0, 590, 280), { alpha = 40, bord = 3, bcol = "FFC94A", balpha = 60 })
+            glow(out, x0 + 295, y0 + 60, 5, 50, "FFC94A", "jaar " .. year_text(it.year), { font = MONO, bold = true, alpha = 255 - 255 * k })
+            out[#out + 1] = tx(x0 + 295, y0 + 140, 5, 32, "FFFFFF", it.title, { bold = true, alpha = 255 - 255 * k })
+            out[#out + 1] = tx(x0 + 295, y0 + 190, 5, 26, "C9D6F0", it.place, { alpha = 255 - 255 * k })
+            local d = {}
+            for i = 1, #CONTENT do d[#d + 1] = circle(x0 + 295 + (i - (#CONTENT + 1) / 2) * 30, y0 + 245, i == S.ei and 8 or 4) end
+            out[#out + 1] = sh("FFC94A", table.concat(d), { alpha = 30 })
+            if not S.done then
+                draw_choice(out, { q = "Welke tijd wil je zien?", left = "Volgende", right = "Kies: " .. it.short:lower() })
+            end
+        end
+        -- the sum, while searching
+        if S.phase == "star" and era then
+            local x0, y0 = 1290, 600
+            local back = this_year() - era.year
+            out[#out + 1] = sh("070B14", rect(x0, y0, 590, 280), { alpha = 40, bord = 3, bcol = "54C7FF", balpha = 80 })
+            out[#out + 1] = tx(x0 + 30, y0 + 24, 7, 26, "FFC94A", era.short, { font = MONO, bold = true })
+            out[#out + 1] = tx(x0 + 30, y0 + 74, 7, 34, "FFFFFF", fmt("%d - %s = %d", this_year(), year_text(era.year), back), { font = MONO, bold = true })
+            out[#out + 1] = tx(x0 + 30, y0 + 130, 7, 26, "C9D6F0", fmt("zoek: een ster op ~%d lj", back), { font = MONO })
+            out[#out + 1] = tx(x0 + 30, y0 + 176, 7, 24, "9FB4DA", "◀ dichterbij      verder weg ▶", { font = MONO })
+            out[#out + 1] = tx(x0 + 30, y0 + 216, 7, 22, "9FB4DA", S.help and "Ziezo stuurt mee..." or "ingedrukt houden: snel", { font = MONO, alpha = 60 })
+        end
+    end,
+}
+
+-- LIVE from a star: the painting of the item, or a stand-in drawn for its time
+local function windmill(out, x, y, s, t)
+    out[#out + 1] = sh("3A3028", poly({ x - 20 * s, y, x - 8 * s, y - 130 * s, x + 8 * s, y - 130 * s, x + 20 * s, y })
+        .. tpoly({ -6, -110, 6, -110, 6, 110, -6, 110 }, x, y - 130 * s, s, t * 0.6)
+        .. tpoly({ -110, -6, 110, -6, 110, 6, -110, 6 }, x, y - 130 * s, s, t * 0.6))
+end
+local function flag(out, x, y, cols)
+    out[#out + 1] = sh("3A3028", rect(x, y - 80, 4, 80))
+    for i, c in ipairs(cols) do out[#out + 1] = sh(c, rect(x + 4, y - 80 + (i - 1) * 13, 60, 13)) end
+end
+local function view_standin(out, t, it, night)
+    local key = it and it.key or ""
+    local sky = night and { "0A1026", "111A36", "1A2646", "223052" } or { "6E9ACB", "8DB2D8", "B0CCE4", "D4E2EE" }
+    for i, c in ipairs(sky) do out[#out + 1] = sh(c, rect(0, (i - 1) * 150, W, 152)) end
+    if night or key == "maan" then stars(out, 0, 0, 40) end
+    local water = night and "1E3048" or "7FA8C8"
+    local land = night and "1E2A1E" or "5E8A4A"
+    local dark = night and "0E120E" or "3A3028"
+    out[#out + 1] = sh(water, rect(0, 600, W, 480))
+    if key == "vloed" then                          -- water where the villages were
+        out[#out + 1] = sh(land, poly({ 0, 610, 300, 600, 420, 612, 0, 620 }))
+        out[#out + 1] = sh(dark, rect(1180, 470, 46, 150) .. poly({ 1176, 470, 1203, 380, 1230, 470 }))
+        local reeds = {}
+        for i = 0, 60 do local x = 200 + i * 27 % 1500; reeds[#reeds + 1] = rect(x, 640 + (i * 37) % 300, 3, 30 + i % 20) end
+        out[#out + 1] = sh(land, table.concat(reeds), { alpha = 60 })
+        return
+    end
+    out[#out + 1] = sh(land, poly({ 0, 600, 500, 585, 900, 600, 1400, 580, 1920, 600, 1920, 660, 0, 660 }))
+    if key == "romeinen" then                      -- a wooden fort, a watchtower, the river
+        local pal = {}
+        for i = 0, 30 do pal[#pal + 1] = poly({ 700 + i * 14, 600, 700 + i * 14, 540, 707 + i * 14, 530, 714 + i * 14, 540, 714 + i * 14, 600 }) end
+        out[#out + 1] = sh("5A4024", table.concat(pal))
+        out[#out + 1] = sh("4A3420", rect(1150, 430, 70, 170) .. poly({ 1135, 430, 1185, 385, 1235, 430 }))
+        out[#out + 1] = sh("B02020", rect(1186, 340, 4, 46) .. rect(1190, 340, 36, 24))
+    elseif key == "dorestad" then                  -- houses, ships with one square sail
+        for i = 0, 5 do
+            local x = 300 + i * 150
+            out[#out + 1] = sh("5A4024", rect(x, 560, 120, 40) .. poly({ x - 10, 560, x + 60, 520, x + 130, 560 }))
+        end
+        for i, x in ipairs({ 1250, 1560 }) do
+            out[#out + 1] = sh("4A3420", poly({ x, 700, x + 220, 700, x + 190, 740, x + 30, 740 }) .. rect(x + 108, 560, 5, 140))
+            out[#out + 1] = sh(i == 1 and "C8B08A" or "B85A3A", rect(x + 60, 575, 100, 95), { alpha = 30 })
+        end
+    elseif key == "tachtig" then                   -- the town wall, a mill on the rampart, the prince's flag
+        out[#out + 1] = sh("7A3A2A", rect(300, 520, 900, 80) .. rect(640, 470, 90, 130))
+        out[#out + 1] = sh(dark, rect(500, 430, 30, 90) .. poly({ 495, 430, 515, 360, 535, 430 }))
+        windmill(out, 1000, 520, 0.9, t)
+        flag(out, 685, 470, { "FF8A1A", "FFFFFF", "2A62C0" })
+    elseif key == "nieuwelinie" then               -- a low fort in a flooded field
+        out[#out + 1] = sh("4E7A3A", poly({ 600, 600, 700, 540, 1100, 540, 1200, 600 }))
+        out[#out + 1] = sh("7A3A2A", rect(860, 548, 80, 52))
+        windmill(out, 1550, 600, 0.9, t)
+        flag(out, 900, 548, { "C0282D", "FFFFFF", "2A4C9C" })
+        out[#out + 1] = sh(water, poly({ 0, 640, 1920, 630, 1920, 700, 0, 710 }), { alpha = 40 })
+    elseif key == "watersnood" then                -- a dike being closed, a farm in the water
+        out[#out + 1] = sh("6A6A4A", poly({ 0, 600, 0, 560, 900, 560, 1000, 600 }))
+        out[#out + 1] = sh("8A7A5A", rect(300, 540, 200, 22), { alpha = 40 })
+        out[#out + 1] = sh("7A3A2A", rect(1300, 560, 160, 80) .. poly({ 1290, 560, 1380, 500, 1470, 560 }))
+        flag(out, 200, 560, { "C0282D", "FFFFFF", "2A4C9C" })
+    elseif key == "maan" then                      -- row houses, antennas, the Moon
+        moon(out, 1500, 220, 110, false)
+        for i = 0, 6 do
+            local x = 150 + i * 190
+            out[#out + 1] = sh(night and "2A2020" or "7A3A2A", rect(x, 470, 180, 130) .. poly({ x, 470, x + 90, 410, x + 180, 470 }))
+            out[#out + 1] = sh("FFD88A", rect(x + 30, 510, 40, 40) .. rect(x + 110, 510, 40, 40), { alpha = night and 0 or 160 })
+            out[#out + 1] = sh(dark, rect(x + 120, 370, 3, 50) .. rect(x + 100, 380, 44, 3) .. rect(x + 106, 392, 32, 3))
+        end
+    else
+        windmill(out, 1520, 600, 1, t)
+    end
+end
+SC.view = {
+    enter = function(S)
+        local it = VIEW.item
+        S.img = it and it.img and show_img(it.img, { z0 = 0.02, z1 = 0.3, x0 = 0.03, x1 = -0.03, dur = 30 })
+    end,
+    draw = function(out, S, t)
+        if not S.img then view_standin(out, t, VIEW.item, holland_night()) end
+        live_hud(out, t)
+        if VIEW.item then
+            out[#out + 1] = tx(110, 132, 7, 28, "FFFFFF", VIEW.item.place:upper() .. "  ·  " .. VIEW.item.title, { font = MONO, bord = 3, balpha = 100 })
+        end
+    end,
+}
+
 -- the end: our light travels too
 SC.final = {
     draw = function(out, S, t)
@@ -1289,12 +1636,19 @@ SC.final = {
         out[#out + 1] = ln("FFF6C0", circle(ex, y, max(4, r)), 6, { alpha = 120, blur = 6 })
         out[#out + 1] = ln("FFF6C0", circle(ex, y, max(4, r)), 2, { alpha = 30 })
         globe(out, ex, y, 60, 5 + t * 6, 25, { lights = true })
-        ringed_planet(out, ox, y, 70, 0.8)
+        if VIEW.ooglo then
+            ringed_planet(out, ox, y, 70, 0.8)
+        else
+            local c = star_col(VIEW.star[6] / 100)
+            out[#out + 1] = sh(c, circle(ox, y, 46 + 4 * sin(t * 3)), { alpha = 120, blur = 22 })
+            out[#out + 1] = sh("FFFFFF", circle(ox, y, 13), { blur = 3 })
+            out[#out + 1] = tx(ox, y + 90, 8, 30, "C9D6F0", VIEW.name, { bold = true })
+        end
         if k >= 1 then
             out[#out + 1] = sh("FFF6C0", circle(ox, y, 90 + 20 * sin(t * 6)), { alpha = 170, blur = 30 })
-            alien(out, ox, y + 260, 0.42, t, true)
+            alien(out, ox, y + 260 + (VIEW.ooglo and 0 or 60), 0.42, t, true)
         end
-        glow(out, lerp(ex, ox, k), y - 110, 5, 44, "FFF6C0", tostring(seen().now + floor(k * LY)), { font = MONO, bold = true })
+        glow(out, lerp(ex, ox, k), y - 110, 5, 44, "FFF6C0", tostring(this_year() + floor(k * VIEW.ly)), { font = MONO, bold = true })
     end,
 }
 
@@ -1329,7 +1683,63 @@ local function build_story()
     local alm = almanac(s)
     local night = holland_night()
     local arrive, back = s.now + LY, s.now + 2 * LY
+    -- two ways on after Ooglo: Holland as Ooglo sees it, or a time of your own, through a real star
+    local ooglo_beats = {
+        say("Goed plan. Ziezo stelt scherp."),
+        scene("retro"),
+        say("Kijk: de aarde, gezien vanaf Ooglo. Een stipje."),
+        say("Zoom in: druk op een knop!"),
+        mini(),
+        say("Holland! Maar... waar is Flevoland?"),
+        say("Flevoland bestaat nog niet. Dat is de Zuiderzee."),
+        say(night and "Het is daar nacht. Geen lampje: er is nog geen stroom."
+                   or "Het is daar dag. Zie je de lichtblauwe strook?"),
+        say(fmt("Dit licht vertrok %d jaar geleden van de aarde.", LY)),
+        say("We zien Holland op " .. seen_text(s) .. "."),
+        scene("live"),
+        say(fmt("LIVE. Nou ja: live van %d jaar geleden.", LY)),
+        say(alm[1]),
+        say(alm[2]),
+        scene("amsterdam"),
+        say("Amsterdam: de rijkste stad van de wereld."),
+        say("Maar iedereen kijkt bezorgd naar het oosten. Naar de Waterlinie."),
+        scene("linie"),
+        say("Dit is de Waterlinie: het land onder water gezet."),
+        say("Kniediep: te diep om te lopen, te ondiep voor boten."),
+        say("Slim, hè? Daarom staat dit museum hier."),
+    }
+    local function era() return G.S.era end
+    local era_beats = {
+        say("Goed! Ziezo pakt de sterrenkaart erbij."),
+        scene("starmap"),
+        say("Elke ster ziet een ander jaar. Kies eerst een tijd."),
+        fn(function() G.S.phase = "era" end),
+        mini(),
+        say(function() return fmt("%s: het jaar %s.", era().title, year_text(era().year)) end),
+        say(function() return fmt("Rekenen: %d - %s = %d jaar terug.", this_year(), year_text(era().year), this_year() - era().year) end),
+        say(function() return fmt("Dus zoek een ster op zo'n %d lichtjaar.", this_year() - era().year) end),
+        say("LINKS: dichterbij. RECHTS: verder weg."),
+        fn(function() G.S.phase = "star" end),
+        mini(),
+        fn(function() VIEW = view_of(G.S.era, G.S.si) end),
+        say(function() return G.S.help and "Ziezo heeft een beetje meegestuurd. Mag best." or nil end),
+        say(function() return fmt("%s! %d lichtjaar hier vandaan, %s.", VIEW.name, VIEW.ly, con_in(VIEW.star)) end),
+        say(function() return fmt("Het licht dat daar nu aankomt, vertrok in %s.", year_text(seen().year)) end),
+        say("Ook daar staat een Retroscoop. Ziezo schakelt over..."),
+        scene("retro"),
+        say(function() return fmt("De aarde, gezien vanaf %s. Zoom in: druk op een knop!", VIEW.name) end),
+        mini(),
+        say(function() return fmt("%s, op %s.", VIEW.item.place, seen_text(seen())) end),
+        scene("view"),
+        say(function() return fmt("LIVE. Nou ja: live van %d jaar geleden.", VIEW.ly) end),
+        say(function() return VIEW.item.lines[1] end),
+        say(function() return VIEW.item.lines[2] end),
+        say(function() return VIEW.item.lines[3] end),
+        say(function() return VIEW.item.lines[4] end),
+    }
+    if #CONTENT == 0 then era_beats = ooglo_beats end
     return {
+
         scene("kiosk"), wait(3.2),
         scene("terminal"),
         say("Psst. Jij daar. Ja, jij."),
@@ -1410,40 +1820,22 @@ local function build_story()
         say("En de Retroscoop staat... op de aarde gericht."),
         say("Maar wat ziet Ziezo daar, nu, op dit moment?"),
         card("NU, OP OOGLO", {
-            "Het licht van de aarde doet 354 jaar over de reis.",
-            "Wat Ziezo nu opvangt, vertrok dus in " .. s.year .. ".",
-            "Voor Ooglo is het op aarde nu " .. s.year .. ".",
+            "Het licht van de aarde doet " .. LY .. " jaar over de reis.",
+            "Wat Ziezo nu opvangt, vertrok dus in " .. year_text(s.year) .. ".",
+            "Voor Ooglo is het op aarde nu " .. year_text(s.year) .. ".",
             "Wie verder weg woont, ziet ons nog jonger.",
             "Hoe verder weg, hoe ouder het nieuws.",
         }, "FFE08A"),
-        choice("waar", "Waar wil je kijken?", "Amsterdam", "De Waterlinie", nil,
-            { scene("amsterdam"),
-              say("Amsterdam: de rijkste stad van de wereld."),
-              say("Maar dit jaar is iedereen hier bang."),
-              say("Waarom? Kijk maar naar de Waterlinie.") },
-            { say("Goed plan. Ziezo stelt scherp.") }),
-        scene("retro"),
-        say("Kijk: de aarde, gezien vanaf Ooglo. Een stipje."),
-        say("Zoom in: druk op een knop!"),
-        mini(),
-        say("Holland! Maar... waar is Flevoland?"),
-        say("Flevoland bestaat nog niet. Dat is de Zuiderzee."),
-        say(night and "Het is daar nacht. Geen lampje: er is nog geen stroom."
-                   or "Het is daar dag. Zie je de lichtblauwe strook?"),
-        say("Dit licht vertrok 354 jaar geleden van de aarde."),
-        say("We zien Holland op " .. seen_text(s) .. "."),
-        scene("live"),
-        say("LIVE. Nou ja: live van 354 jaar geleden."),
-        say(alm[1]),
-        say(alm[2]),
-        scene("linie"),
-        say("Dit is de Waterlinie: het land onder water gezet."),
-        say("Kniediep: te diep om te lopen, te ondiep voor boten."),
-        say("Slim, hè? Daarom staat dit museum hier."),
+        say("Een ander jaar zien? Dan heb je een andere ster nodig."),
+        say("Verder weg is verder terug in de tijd."),
+        say("Bij heel veel sterren staat een Retroscoop. Allemaal aan de lijn."),
+        choice("wanneer", "Waar kijken we naar?", "Zelf een tijd kiezen", "Holland in " .. year_text(s.year), nil,
+            era_beats, ooglo_beats),
         scene("final"),
         say("Nog één ding. Ons licht van nu reist ook."),
-        say(fmt("In het jaar %d komt het aan op Ooglo.", arrive)),
-        say("Dan zien de Ooglo's dit museum. En jou."),
+        say(function() return fmt("In het jaar %d komt het aan bij %s.", this_year() + VIEW.ly, VIEW.name) end),
+        say(function() return VIEW.ooglo and "Dan zien de Ooglo's dit museum. En jou."
+                                       or "Dan ziet die Retroscoop dit museum. En jou." end),
         say("Zwaai maar even. Ziezo zwaait vast terug."),
         wait(2),
         card("TERUGKIJKEN", {
@@ -1472,6 +1864,7 @@ local function trailer()
         { "ooglo", 7, "EEN TELESCOOP DIE TERUGKIJKT IN DE TIJD" },
         { "retro", 12, "DE AARDE ZOALS ZE WAS ..." },
         { "linie", 8, "... OP " .. seen_text(s):upper() },
+        { "starmap", 11, "ELKE STER ZIET EEN ANDER JAAR" },
         { "title", 8, nil },
     }
 end
@@ -1481,7 +1874,7 @@ SC.title = {
         stars(out, -t * 6, 0)
         local k = ease(t / 1.5)
         glow(out, W / 2, 420, 5, 150, "E8C25A", "RETROSCOOP", { font = MONO, bold = true, sp = 18 * k, alpha = 255 - 255 * k, core = "FFF2C8" })
-        out[#out + 1] = tx(W / 2, 560, 5, 40, "C9D6F0", "hack mee en kijk 354 jaar terug in de tijd", { alpha = 255 - 255 * ease((t - 1) / 1.5) })
+        out[#out + 1] = tx(W / 2, 560, 5, 40, "C9D6F0", "hack mee en kijk terug in de tijd", { alpha = 255 - 255 * ease((t - 1) / 1.5) })
     end,
 }
 
@@ -1498,6 +1891,7 @@ local function goto_scene(name)
 end
 
 local function start_trailer()
+    VIEW = OOGLO
     G.mode, G.trail, G.ti, G.choices = "auto", trailer(), 1, {}
     TERM.lines = {}
     reload_orig()
@@ -1507,6 +1901,8 @@ local function start_trailer()
 end
 
 local function start_story()
+    VIEW = OOGLO
+    G.test = nil
     G.mode, G.beats, G.bi, G.choices = "play", build_story(), 1, {}
     TERM.lines = {}
     G.card, G.choice = nil, nil
@@ -1519,12 +1915,16 @@ local function next_beat() G.bi = G.bi + 1 end
 local function finish_story()
     local good = 0
     for _, c in ipairs(G.choices) do if c.good then good = good + 1 end end
-    A.report("result", { game = "retroscoop", choices = #G.choices, good = good, seen = seen_text(seen()) })
+    A.report("result", { game = "retroscoop", choices = #G.choices, good = good, seen = seen_text(seen()), star = VIEW.name })
     start_trailer()
 end
 
 local function start_beat(b)
     b.started = now()
+    if (b.k == "say" or b.k == "sys") and type(b.text) == "function" then
+        b.text = b.text()                           -- lines that depend on what was chosen
+        if not b.text then b.k, b.s = "wait", 0 return end
+    end
     if b.k == "say" then b.line = term_add("nul", b.text)
     elseif b.k == "sys" then b.line = term_add("sys", b.text)
     elseif b.k == "warn" then b.line = term_add("warn", b.text)
@@ -1555,6 +1955,10 @@ local function beats_update()
         if b.closed or t > 22 then G.card = nil; next_beat() end
     elseif k == "mini" then if G.S.done then G.S.mini = nil; next_beat() end
     elseif k == "choice" then
+        if G.test and not b.chosen and t > 1.5 then      -- the test hook: the sides it was given
+            G.test.i = G.test.i + 1
+            b.chosen, b.chosen_t = (G.test.sides:sub(G.test.i, G.test.i) == "L") and "left" or "right", now()
+        end
         if not b.chosen and t > 28 and A.idle() > 25 then
             term_add("nul", "Geen keuze? Dan kies ik maar.")
             b.chosen, b.chosen_t = b.best or "right", now()
@@ -1596,7 +2000,7 @@ local function update(dt)
             G.tt0 = t
         end
     else
-        if A.idle() > 150 then start_trailer() return end
+        if A.idle() > 150 and not G.test then start_trailer() return end
         beats_update()
     end
 end
@@ -1641,7 +2045,7 @@ local function press(side)
         local l = b.line
         if shown(l) < #l.c then l.t0 = now() - 1000 else b.full_t = -1e9 end
     elseif b.k == "mini" and G.S.mini and SC[G.scene].press then
-        SC[G.scene].press(G.S)
+        SC[G.scene].press(G.S, side)
     end
 end
 
@@ -1651,6 +2055,13 @@ ORIG.pos = mp.get_property_number("time-pos")
 ORIG.idd = mp.get_property("image-display-duration")
 mp.set_property("image-display-duration", "inf")
 restore_view()
+
+-- for testing: script-message retroscoop-test <sides, e.g. RRRRL> <era number>: play the story with
+-- these choices, that era; the star search left to the autopilot
+mp.register_script_message("retroscoop-test", function(sides, era)
+    start_story()
+    G.test = { sides = sides or "", i = 0, era = tonumber(era) or 1 }
+end)
 
 A.run{ name = "retroscoop", update = update, draw = draw, press = press, backdrop = false,
        reset = function() start_trailer() end,
