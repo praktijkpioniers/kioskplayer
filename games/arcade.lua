@@ -7,7 +7,8 @@
 --
 -- Screen: one ASS overlay, 1920x1080 virtual (A.W, A.H). draw(out) adds ASS events to the list
 -- `out` with A.shape / A.text / A.pixels. Shapes of one colour belong in ONE event (much cheaper).
--- Buttons: the two kiosk buttons, "left" and "right" (keys LEFT/RIGHT, a/l). A.held.left/right
+-- Buttons: the two kiosk buttons, "left" and "right" (keys LEFT/RIGHT, a/l; letters survive remote
+-- desktops). game.keys = { key = function } adds a game's own keys (demo/test). A.held.left/right
 -- while down; game.press(side) on each press. Holding is real down/up when the keys send it.
 -- Attract mode: A.idle() = seconds since the last press (the game decides when the robot plays).
 -- Errors: update/draw/press run under pcall; an error is logged, shown, and the game restarts
@@ -31,7 +32,13 @@ local meter = false
 
 function A.now() return mp.get_time() end
 function A.idle() return mp.get_time() - last_press end
-function A.down(side) return A.held[side] or nudge[side] > mp.get_time() end
+-- a hold ends by itself after HOLD_MAX s: over remote desktop (RustDesk) a key-up can get lost,
+-- and the flipper would stay up for good
+local HOLD_MAX, held_t = 5, { left = 0, right = 0 }
+function A.down(side)
+    local t = mp.get_time()
+    return (A.held[side] and t - held_t[side] < HOLD_MAX) or nudge[side] > t
+end
 function A.dir() return (A.down("right") and 1 or 0) - (A.down("left") and 1 or 0) end
 
 -- ── drawing helpers (paths are strings; concatenate many into one shape) ──
@@ -198,7 +205,7 @@ function A.run(game)
             local t = mp.get_time()
             if e.event == "up" then A.held[side] = false return end
             if e.event == "repeat" then return end
-            if e.event == "down" then A.held[side] = true else nudge[side] = t + 0.15 end
+            if e.event == "down" then A.held[side], held_t[side] = true, t else nudge[side] = t + 0.15 end
             last_press = t
             if game.press then
                 local ok, er = pcall(game.press, side)
@@ -215,6 +222,7 @@ function A.run(game)
     for _, k in ipairs({ "LEFT", "a" }) do bind(k, p .. "left-" .. k, button("left"), { complex = true }) end
     for _, k in ipairs({ "RIGHT", "l" }) do bind(k, p .. "right-" .. k, button("right"), { complex = true }) end
     bind("f", p .. "meter", function() meter = not meter end)
+    for k, fn in pairs(game.keys or {}) do bind(k, p .. "key-" .. k, function() pcall(fn) end) end   -- a game's own
     mp.register_script_message(game.name .. "-meter", function(v) meter = v ~= "off" end)
 
     math.randomseed(os.time())

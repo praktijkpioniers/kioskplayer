@@ -359,7 +359,8 @@ do
         end
     end
 
-    -- script-message pinball-test wave|jam|bump: the effects on demand (testing, showing)
+    -- script-message pinball-test wave|jam|bump, or keys g / j / b: the effects on demand (testing, showing)
+    T.test_keys = { g = "wave", j = "jam", b = "bump" }
     function T.test(G, P, what)
         local t, r = now(), G.red
         if what == "wave" then G.wave_until, G.jam_until = t + 8, 0; P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
