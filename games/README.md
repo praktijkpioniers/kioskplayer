@@ -36,7 +36,7 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
 - Pinball (`pinball.lua` + `pinball_themes.lua`, one `flipper_<theme>.lua` each): the table full
   height in the middle, score / bonus / messages left, high scores (kept on disk) and the theme's
   rules right. Two buttons = the flippers; the ball launches by itself (a press: sooner).
-  Themes: SPITSUUR (traffic lights, speed camera, the A-1-2 lanes, the traffic jam), WINTERWEER
+  Themes: SPITSUUR (a motorway with live traffic, see below), WINTERWEER
   (snow, gusts of wind push the ball, black ice), KERSTFLIPPER (baubles, lights, the chimney:
   3x = multiball), DE KERSTDIEF (an own thief walks the table stealing presents; hit him).
   The layout is data: `games/tables/<theme>.json`, written by `tools/pinball_layout.py` (the
@@ -55,6 +55,19 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   `games/art/pinball_art.json`), picked on the homeAI page, composed into one paused 1920x1080
   backdrop per theme (panels, playfield cut to the table, static element art baked in place);
   only moving things are overlay-add sprites.
+  SPITSUUR is a motorway: 5.5 lanes (2 down on the left, 3 up on the right, a hard shoulder with
+  roadworks), live traffic that keeps its distance and never crashes by itself (`T.tick`), the ball
+  against turned boxes (`T.collide`, a hook in the engine's collide). A hit car spins off the road
+  and may take others with it (chain). The red car ignores every rule (weaves into gaps, sits
+  across lanes, drives against the traffic) and never crashes: hit from behind = green wave (all
+  traffic x1.9, points x2, 8 s), head-on = jam (traffic x0.12, km grow), from the side it slides,
+  and shoving a car off the road = BUMP BONUS. Matrix signs on the gantry: red cross over a lane
+  with a wreck, 50 in a jam, green arrows in a green wave. The playfield is drawn to the exact
+  lanes by `tools/pinball_road.py` (not homeAI). Test/demo: `script-message pinball-test
+  wave|jam|bump`.
+  Sound: `A.sound(name)` plays `games/sfx/<name>.wav` (paplay, else aplay) - only for a person
+  playing, never in attract mode (`script-message pinball-sound on` for a demo). The effects are
+  synthesised by `tools/make_sfx.py` (boost, jam, crash, honk, bonus).
 - `retroscoop.lua` - RETROSCOOP, the story game: hack the kiosk, reach satellite KWARTEL-1 (via
   Dwingeloo), find an alien probe behind the Moon (primes), take its quantum line to planet Ooglo
   354 light years away and look through their telescope at the Earth as it was today minus 354

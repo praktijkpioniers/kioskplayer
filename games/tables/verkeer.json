@@ -416,42 +416,6 @@
    ]
   },
   {
-   "id": "light1",
-   "type": "bumper",
-   "x": 230,
-   "y": 420,
-   "r": 34,
-   "kick": 480,
-   "art": "verkeer_trafficlight"
-  },
-  {
-   "id": "light2",
-   "type": "bumper",
-   "x": 410,
-   "y": 420,
-   "r": 34,
-   "kick": 480,
-   "art": "verkeer_trafficlight"
-  },
-  {
-   "id": "light3",
-   "type": "bumper",
-   "x": 320,
-   "y": 520,
-   "r": 34,
-   "kick": 480,
-   "art": "verkeer_trafficlight"
-  },
-  {
-   "id": "rotonde",
-   "type": "turntable",
-   "x": 170,
-   "y": 600,
-   "r": 52,
-   "omega": 3.0,
-   "art": "verkeer_roundabout"
-  },
-  {
    "id": "flitspaal",
    "type": "zone",
    "rect": [
@@ -468,56 +432,27 @@
    "type": "drop",
    "bank": "cone",
    "x1": 570.0,
-   "y1": 560.0,
+   "y1": 470.0,
    "x2": 570.0,
-   "y2": 602.7
+   "y2": 526.0
   },
   {
    "id": "cone2",
    "type": "drop",
    "bank": "cone",
    "x1": 570.0,
-   "y1": 608.7,
+   "y1": 532.0,
    "x2": 570.0,
-   "y2": 651.3
+   "y2": 588.0
   },
   {
    "id": "cone3",
    "type": "drop",
    "bank": "cone",
    "x1": 570.0,
-   "y1": 657.3,
+   "y1": 594.0,
    "x2": 570.0,
-   "y2": 700.0
-  },
-  {
-   "id": "file",
-   "type": "saucer",
-   "x": 470,
-   "y": 640,
-   "hold": 1.6,
-   "eject": [
-    -520,
-    -320
-   ]
-  },
-  {
-   "id": "auto",
-   "type": "mover",
-   "path": [
-    [
-     110,
-     330
-    ],
-    [
-     530,
-     330
-    ]
-   ],
-   "speed": 120,
-   "r": 24,
-   "loop": false,
-   "art": "verkeer_car"
+   "y2": 650.0
   },
   {
    "id": "busbaan",
@@ -565,8 +500,22 @@
    ]
   }
  ],
+ "road": {
+  "x0": 20,
+  "x1": 580,
+  "y0": 196,
+  "y1": 728,
+  "dirs": [
+   1,
+   1,
+   -1,
+   -1,
+   -1
+  ],
+  "shoulder": 0.5
+ },
  "art": {
-  "playfield": "verkeer_playfield",
+  "playfield": "verkeer_road",
   "panel": "verkeer_panel"
  }
 }

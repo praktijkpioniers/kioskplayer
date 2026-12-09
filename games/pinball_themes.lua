@@ -1,6 +1,7 @@
 -- The pinball themes (pinball.lua): look, words, and one twist each.
---   verkeer    SPITSUUR       traffic-light bumpers (green pays double, red: "door rood!"), a speed
---                             camera that pays for speed, the A-1-2 lanes, the traffic-jam hole
+--   verkeer    SPITSUUR       a motorway with live traffic: knock cars off the road; the red car that
+--                             ignores every rule: from behind a green wave, head-on a jam, from the
+--                             side it slides into others (bump bonus); a speed camera, roadworks
 --   winter     WINTERWEER     snow falling, gusts of wind push the ball, all icicles down = black ice
 --                             (bumpers x3 for a while), the gritter hole
 --   kerst      KERSTFLIPPER   baubles, twinkling lights, HO-HO-HO lanes, the chimney: three times = multiball
@@ -34,33 +35,343 @@ local function present(x, y, s)               -- a box with a ribbon: box path, 
     return A.rect(x - s, y - s, 2 * s, 2 * s), A.rect(x - 3, y - s, 6, 2 * s) .. A.rect(x - s, y - 3, 2 * s, 6)
 end
 
--- ════════════════════════ SPITSUUR (bad traffic) ════════════════════════
+-- ════════════════════════ SPITSUUR (rush hour on the motorway) ════════════════════════
+-- The table is a motorway (games/tables/verkeer.json "road", the playfield drawn by
+-- tools/pinball_road.py): two lanes coming down on the left, three going up on the right, a hard
+-- shoulder with roadworks. The traffic keeps its distance and never crashes by itself. The ball
+-- does: a car it hits spins off the road, and a sliding car takes others with it.
+-- The red car ignores every rule: it weaves through the gaps, likes to sit across two lanes, even
+-- drives against the traffic. It never crashes, but the ball moves it:
+--   from behind     GROENE GOLF: all traffic fast for a while, points x2
+--   from the front  FILE: all traffic crawls for a while, the jam grows (km)
+--   from the side   it slides; if it shoves a car off the road: BUMP BONUS
 TH.verkeer = {
     key = "verkeer", name = "flipper_verkeer", title = "SPITSUUR", subtitle = "flipperen in de file",
-    colours = { backdrop = "16181C", table = "2A2D33", wall = "E8E8E8", sling = "F2C230", lit = "F2C230",
+    colours = { backdrop = "16181C", table = "3A3D42", wall = "E8E8E8", sling = "F2C230", lit = "F2C230",
                 unlit = "4A4A4A", target = "FF7A1A", bumper = "333333", bumper_top = "444444", flipper = "F2C230",
                 title = "F2C230" },
     words = { lanes_all = "A12 VRIJ!", multiball = "INHAALSTROOK!", saved = "PECHHULP!" },
     lane_labels = { "A", "1", "2" },
-    help = { "Groen licht: dubbele punten", "Door rood: boete (en punten)", "Flitspaal links: snel = bonus",
-             "Pylonen om: wegwerk klaar", "Busbaan (links): rij mee", "Rotonde: bocht in", "Pas op de auto!" },
+    help = { "Raak een auto: van de weg!", "Rode auto van achter: groene golf", "Rode auto van voren: file!",
+             "Rode auto opzij: duw hem tegen een ander", "Flitspaal links: snel = bonus", "Pylonen om: wegwerk klaar",
+             "Busbaan (links): rij mee" },
 }
 do
     local T = TH.verkeer
-    local function light(i) return math.floor((now() / 2.2) + i) % 3 end   -- 0 red, 1 orange, 2 green
-    function T.reset(G) G.km, G.flash_t = 0, 0 end
-    function T.points(G, P, kind, bu)
-        local l = light(bu.n or 0)
-        if l == 2 then P.msg("GROEN! x2", 1) return 200 end
-        if l == 0 then P.msg("DOOR ROOD!", 1) return 300 end
-        return 100
+    local pi, sin, cos, sqrt, abs, max, min, random = math.pi, math.sin, math.cos, math.sqrt, math.abs, math.max, math.min, math.random
+    local RD, LW, LANES, TX                               -- the road, a lane's width, the lanes { x, dir }
+    local CAR_COLS = { "D9DCE0", "2B2E33", "3C5A8C", "8A8F96", "F4F4F0", "2F5D3A", "C9A227", "5B6D7A", "6B4A8C", "B86A2C",
+                       "1F6F8B", "A8B4C0" }                                 -- no red: red is the red car's
+    local WAVE, JAM = 1.9, 0.12                           -- how fast the traffic goes in a green wave, a jam
+
+    local function setup(P)
+        if RD then return end
+        local tb = P.table()
+        RD, TX = tb.L.road, tb.TX
+        LW = (RD.x1 - RD.x0) / (#RD.dirs + (RD.shoulder or 0))
+        LANES = {}
+        for i, d in ipairs(RD.dirs) do LANES[i] = { x = RD.x0 + LW * (i - 0.5), dir = d } end
     end
+    local function pts(G, n) return n * (now() < (G.wave_until or 0) and 2 or 1) end
+
+    -- ── cars ──
+    local function new_car(i, y, flow)
+        local truck = random() < 0.15
+        local l = LANES[i]
+        local c = { lane = i, x = l.x, y = y, dir = l.dir, a = l.dir > 0 and pi / 2 or -pi / 2,
+                    len = truck and 124 or 78 + random(0, 8), wid = truck and 48 or 42, truck = truck,
+                    col = truck and (random() < 0.6 and "ECECE6" or "3F6AA8") or CAR_COLS[random(#CAR_COLS)],
+                    cab = truck and ({ "C8302A", "2B5CA8", "E8B020", "2F7A4A" })[random(4)] or nil,
+                    v0 = truck and 70 + random() * 20 or 95 + random() * 70, state = "drive", cool = 0 }
+        c.v = c.v0 * (flow or 1) * 0.9
+        return c
+    end
+    local function new_red()
+        return { red = true, x = RD.x0 + LW * 3, y = 520, a = -pi / 2, len = 84, wid = 46, tilt = 0,
+                 tx = nil, ty = 520, next_t = 0, rvx = 0, rvy = 0, cool = 0, bumped = {} }
+    end
+    -- half sizes of a car's bounding box (it may be turned)
+    local function ext(c)
+        local ca, sa = abs(cos(c.a)), abs(sin(c.a))
+        return ca * c.len / 2 + sa * c.wid / 2, sa * c.len / 2 + ca * c.wid / 2
+    end
+    local function overlap(a, ax, ay, b, bx, by, m)
+        local ahx, ahy = ext(a)
+        local bhx, bhy = ext(b)
+        return abs(ax - bx) < ahx + bhx + m and abs(ay - by) < ahy + bhy + m
+    end
+
+    -- the room in front of a driving car: distance to the nearest thing in its path, and that thing's
+    -- speed in the same direction
+    local function gap_ahead(G, c)
+        local best, lv = 1e9, 0
+        local half = c.wid / 2 + 4
+        local function consider(o, ov)
+            if o == c or o.state == "tow" then return end
+            local ohx, ohy = ext(o)
+            if abs(o.x - c.x) < half + ohx and (o.y - c.y) * c.dir > 0 then
+                local g = (o.y - c.y) * c.dir - c.len / 2 - ohy
+                if g < best then best, lv = g, ov end
+            end
+        end
+        for _, o in ipairs(G.cars) do
+            if o.state == "drive" then
+                if o.lane == c.lane then consider(o, o.v) end
+            else consider(o, 0) end
+        end
+        consider(G.red, 0)
+        return best, lv
+    end
+    local function drive(G, c, dt)
+        local g, lv = gap_ahead(G, c)
+        local want = c.v0 * G.flow
+        local vt = min(want, max(0, (g - 16) * 1.8 + lv))
+        if c.v < vt then c.v = min(vt, c.v + 120 * max(0.5, G.flow) * dt) else c.v = max(vt, c.v - 900 * dt) end
+        c.brake = c.v < want * 0.75 or vt < c.v
+        local step = c.v * dt
+        if step > g - 6 then step = max(0, g - 6); c.v = step / dt end      -- never into the one ahead
+        c.y = c.y + c.dir * step
+    end
+
+    -- off the road: a car spins and slides; a fast one takes others with it
+    local function crash(G, c, jx, jy, w)
+        if c.state == "drive" then
+            c.vx, c.vy, c.w = cos(c.a) * c.v, sin(c.a) * c.v, 0
+            G.crashed = G.crashed + 1
+        end
+        c.state, c.t = "crash", now()
+        c.vx, c.vy, c.w = c.vx + jx, c.vy + jy, c.w + w
+    end
+    local function slide(G, P, c, dt)
+        local sp = sqrt(c.vx * c.vx + c.vy * c.vy)
+        local ns = max(0, sp - (c.truck and 330 or 250) * dt)
+        if sp > 0 then c.vx, c.vy = c.vx * ns / sp, c.vy * ns / sp end
+        c.w = c.w * math.exp(-1.5 * dt)
+        c.x, c.y, c.a = c.x + c.vx * dt, c.y + c.vy * dt, c.a + c.w * dt
+        if ns < 8 and abs(c.w) < 0.4 then c.state, c.t = "wreck", now() return end
+        if ns > 70 then
+            for _, o in ipairs(G.cars) do
+                if o.state == "drive" and overlap(c, c.x, c.y, o, o.x, o.y, -8) then
+                    crash(G, o, c.vx * 0.6, c.vy * 0.6, (random() - 0.5) * 6)
+                    c.vx, c.vy = c.vx * 0.55, c.vy * 0.55
+                    G.chain, G.chain_t = (G.chain or 0) + 1, now() + 2
+                    P.add(pts(G, 500 * min(G.chain, 4)))
+                    P.msg(fmt("KETTINGBOTSING x%d!", G.chain + 1), 1.5)
+                    P.sound("crash", 0.05)
+                end
+            end
+        end
+    end
+
+    -- ── the red car ──
+    local function red_free(G, r, x, y)
+        if x < RD.x0 + 26 or x > RD.x1 - 26 or y < RD.y0 + 70 or y > RD.y1 - 70 then return false end
+        for _, o in ipairs(G.cars) do
+            if o.state ~= "tow" then
+                if overlap(r, x, y, o, o.x, o.y, 8) then return false end
+                -- and not where a car will be in a moment: it cuts in, but not under a bumper
+                if o.state == "drive" and overlap(r, x, y, o, o.x, o.y + o.dir * o.v * 0.4, 4) then return false end
+            end
+        end
+        return true
+    end
+    local function red_bumps(G, P, r, x, y)            -- shoved into others: they go off the road
+        local hit = false
+        for _, o in ipairs(G.cars) do
+            if o.state ~= "tow" and overlap(r, x, y, o, o.x, o.y, -4) then
+                hit = true
+                crash(G, o, r.rvx * 1.4 + (o.x - x) * 2, r.rvy * 1.4 + (o.y - y) * 2, (random() - 0.5) * 9)
+                if not r.bumped[o] then
+                    r.bumped[o] = true
+                    G.bump_t, G.bumps = now(), (G.bumps or 0) + 1
+                    P.add(pts(G, 1500))
+                    P.msg("BUMP BONUS!", 2)
+                    P.sound("bonus", 0.2); P.sound("crash", 0.05)
+                end
+            end
+        end
+        return hit
+    end
+    local function red_drive(G, P, dt)
+        local r, t = G.red, now()
+        if r.rvx ~= 0 or r.rvy ~= 0 then                  -- shoved by the ball: a slide, then it drives on
+            local sp = sqrt(r.rvx * r.rvx + r.rvy * r.rvy)
+            local ns = max(0, sp - 480 * dt)
+            local nx, ny = r.x + r.rvx * dt, r.y + r.rvy * dt
+            if nx < RD.x0 + 26 or nx > RD.x1 - 26 then r.rvx, nx = -r.rvx * 0.4, r.x end
+            if ny < RD.y0 + 70 or ny > RD.y1 - 70 then r.rvy, ny = -r.rvy * 0.4, r.y end
+            if red_bumps(G, P, r, nx, ny) then ns = ns * 0.5 end
+            r.x, r.y = nx, ny
+            if sp > 0 then r.rvx, r.rvy = r.rvx * ns / sp, r.rvy * ns / sp end
+            r.tilt = 0.25 * sin(t * 22) * min(1, ns / 250)
+            r.a = -pi / 2 + r.tilt
+            if ns < 6 then r.rvx, r.rvy, r.next_t = 0, 0, t + 0.5 end
+            return
+        end
+        if t > r.next_t or not r.tx then                  -- a new gap to aim for: often across a lane line
+            local cands = {}
+            for i = 1, #LANES do cands[#cands + 1] = LANES[i].x end
+            for i = 1, #LANES - 1 do cands[#cands + 1] = RD.x0 + LW * i; cands[#cands + 1] = RD.x0 + LW * i end
+            cands[#cands + 1] = RD.x1 - 27                                 -- the hard shoulder, why not
+            r.ty = RD.y0 + 170 + random() * (RD.y1 - RD.y0 - 320)
+            r.tx = cands[random(#cands)]
+            for _ = 1, 5 do                                                -- rather one that's free
+                local x = cands[random(#cands)]
+                if red_free(G, r, x, r.y) then r.tx = x break end
+            end
+            r.next_t = t + 1.2 + random() * 2.3
+        end
+        local dx = max(-160 * dt, min(160 * dt, r.tx - r.x))
+        local vx = 0
+        if abs(dx) > 0.01 then
+            if red_free(G, r, r.x + dx, r.y) then r.x, vx = r.x + dx, dx / dt
+            else r.next_t = min(r.next_t, t + 0.3) end
+        end
+        local dy = max(-70 * dt, min(70 * dt, r.ty - r.y))
+        if abs(dy) > 0.01 and red_free(G, r, r.x, r.y + dy) then r.y = r.y + dy end
+        r.tilt = r.tilt + (max(-0.3, min(0.3, vx * 0.0021)) - r.tilt) * min(1, dt * 7)
+        r.a = -pi / 2 + r.tilt
+    end
+
+    -- ── the game ──
+    function T.reset(G, P)
+        setup(P)
+        G.km, G.flash_t, G.crashed, G.chain, G.bumps = 0, 0, 0, 0, 0
+        G.flow, G.wave_until, G.jam_until, G.bump_t = 1, 0, 0, -10
+        G.cars, G.spawn = {}, {}
+        G.red = new_red()
+        for i in ipairs(LANES) do                         -- a busy road from the start
+            G.spawn[i] = random() * 2
+            local y = RD.y0 + 30 + random() * 80
+            while y < RD.y1 - 30 do
+                local c = new_car(i, y)
+                if not overlap(G.red, G.red.x, G.red.y, c, c.x, c.y, 30) then G.cars[#G.cars + 1] = c end
+                y = y + c.len + 90 + random() * 160
+            end
+        end
+    end
+    function T.tick(G, P, dt)
+        if not G.cars then T.reset(G, P) end
+        local t = now()
+        local target = t < G.jam_until and JAM or t < G.wave_until and WAVE or 1
+        G.flow = G.flow + (target - G.flow) * min(1, dt * (target < G.flow and 2.5 or 1.2))
+        -- new cars come in under the gantry and the viaduct
+        local n = 0
+        for _, c in ipairs(G.cars) do if c.state ~= "tow" then n = n + 1 end end
+        for i, l in ipairs(LANES) do
+            G.spawn[i] = G.spawn[i] - dt * max(0.3, G.flow)
+            if G.spawn[i] <= 0 and n < 22 then
+                local c = new_car(i, 0, G.flow)
+                c.y = l.dir > 0 and RD.y0 - c.len / 2 - 4 or RD.y1 + c.len / 2 + 4
+                local free = true
+                for _, o in ipairs(G.cars) do
+                    if o.lane == i and o.state == "drive" and abs(o.y - c.y) < (o.len + c.len) / 2 + 30 then free = false end
+                end
+                if free then
+                    G.cars[#G.cars + 1] = c; n = n + 1
+                    G.spawn[i] = 0.9 + random() * 2.4
+                else G.spawn[i] = 0.3 end
+            end
+        end
+        for _, c in ipairs(G.cars) do
+            if c.state == "drive" then drive(G, c, dt)
+            elseif c.state == "crash" then slide(G, P, c, dt)
+            elseif c.state == "wreck" and t - c.t > 3 then c.state, c.t = "tow", t end   -- towed away
+        end
+        red_drive(G, P, dt)
+        local keep = {}
+        for _, c in ipairs(G.cars) do
+            local gone
+            if c.state == "drive" then gone = (c.dir > 0 and c.y - c.len / 2 > RD.y1 + 4) or (c.dir < 0 and c.y + c.len / 2 < RD.y0 - 4)
+            elseif c.state == "tow" then gone = t - c.t > 0.8
+            else gone = c.x < -160 or c.x > 800 or c.y < -160 or c.y > 1240 end
+            if not gone then keep[#keep + 1] = c end
+        end
+        G.cars = keep
+        if G.chain > 0 and t > (G.chain_t or 0) then G.chain = 0 end
+    end
+
+    -- the ball against a car: a box turned by the car's heading
+    local function hit_car(P, b, c)
+        local ca, sa = cos(c.a), sin(c.a)
+        local dx, dy = b.x - c.x, b.y - c.y
+        local u, v = dx * ca + dy * sa, -dx * sa + dy * ca
+        local hl, hw, R = c.len / 2, c.wid / 2, P.R
+        if abs(u) > hl + R or abs(v) > hw + R then return false end
+        local cu, cv = max(-hl, min(hl, u)), max(-hw, min(hw, v))
+        local eu, ev = u - cu, v - cv
+        local d2 = eu * eu + ev * ev
+        local lu, lv, pen
+        if d2 > 1e-9 then
+            if d2 >= R * R then return false end
+            local d = sqrt(d2)
+            lu, lv, pen = eu / d, ev / d, R - d
+        elseif hl - abs(u) < hw - abs(v) then lu, lv, pen = (u < 0 and -1 or 1), 0, hl - abs(u) + R
+        else lu, lv, pen = 0, (v < 0 and -1 or 1), hw - abs(v) + R end
+        local nx, ny = lu * ca - lv * sa, lu * sa + lv * ca
+        local cvx, cvy
+        if c.red then cvx, cvy = c.rvx, c.rvy
+        elseif c.state == "drive" then cvx, cvy = ca * c.v, sa * c.v
+        else cvx, cvy = c.vx, c.vy end
+        local hit, sp = P.respond(b, nx, ny, pen, 0.45, cvx, cvy, c.red and 260 or 190)
+        return hit, sp, nx, ny, lu, cu * ca - cv * sa, cu * sa + cv * ca
+    end
+    function T.collide(G, P, b)
+        if not G.cars then return end
+        local t = now()
+        for _, c in ipairs(G.cars) do
+            if c.state ~= "tow" then
+                local hit, sp, nx, ny, _, rx, ry = hit_car(P, b, c)
+                if hit and t > c.cool then
+                    c.cool = t + 0.25
+                    local k = (sp * 0.5 + 150) * (c.truck and 0.45 or 1)
+                    local jx, jy = -nx * k, -ny * k
+                    local first = c.state == "drive"
+                    crash(G, c, jx, jy, (rx * jy - ry * jx) / (c.len * 5) + (random() - 0.5) * 2.5)
+                    if first then
+                        P.add(pts(G, 300))
+                        P.sound("crash", 0.08)
+                        if G.crashed % 5 == 0 then P.msg(fmt("%d AUTO'S VAN DE WEG!", G.crashed), 1.5) end
+                    else P.add(pts(G, 50)) end
+                end
+            end
+        end
+        local r = G.red
+        local hit, sp, nx, ny, lu = hit_car(P, b, r)
+        if hit and t > r.cool then
+            r.cool = t + 0.5
+            r.bumped = {}
+            P.add(pts(G, 500))
+            if lu < -0.6 then                             -- from behind: a green wave
+                G.wave_until, G.jam_until, G.fx_t = t + 8, 0, t
+                r.rvx, r.rvy = -nx * 70, -ny * 70
+                P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
+            elseif lu > 0.6 then                          -- head-on: everything stops
+                G.jam_until, G.wave_until, G.fx_t = t + 8, 0, t
+                G.km = G.km + 2 + random(0, 3)
+                r.rvx, r.rvy = -nx * 70, -ny * 70
+                P.msg(fmt("FILE: %d KM", G.km), 2); P.sound("jam", 0.5)
+            else                                          -- from the side: it slides away
+                local k = sp * 0.35 + 170
+                r.rvx, r.rvy = -nx * k, -ny * k * 0.4
+                P.msg("TOET TOET!", 1); P.sound("honk", 0.3)
+            end
+        end
+    end
+
+    -- script-message pinball-test wave|jam|bump: the effects on demand (testing, showing)
+    function T.test(G, P, what)
+        local t, r = now(), G.red
+        if what == "wave" then G.wave_until, G.jam_until = t + 8, 0; P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
+        elseif what == "jam" then G.jam_until, G.wave_until = t + 8, 0; G.km = G.km + 3; P.msg(fmt("FILE: %d KM", G.km), 2); P.sound("jam", 0.5)
+        elseif what == "bump" then r.bumped = {}; r.rvx, r.rvy = (r.x < 300 and 1 or -1) * 420, 0; P.sound("honk", 0.3) end
+    end
+
     T.on = {
-        file = function(G, P) G.km = G.km + 3; P.msg(fmt("FILE: %d KM", G.km), 2) end,
         cone_all = function(G, P) P.msg("WEGWERK KLAAR!", 2) end,
         flitspaal = function(G, P, z, b)        -- the speed camera on the left orbit: pays for speed
             if now() < (G.flash_t or 0) + 1.5 then return end
-            local v = math.sqrt(b.vx * b.vx + b.vy * b.vy)
+            local v = sqrt(b.vx * b.vx + b.vy * b.vy)
             if v > 900 then
                 G.flash_t = now()
                 P.add(v)
@@ -68,40 +379,197 @@ do
             end
         end,
         busbaan = function(G, P) P.msg("BUSBAAN!", 1.5) end,
-        busbaan_done = function(G, P) P.add(1000); G.km = math.max(0, (G.km or 0) - 2); P.msg("FILE OMZEILD!", 2) end,
-        rotonde = function(G, P) P.add(150) end,
-        auto = function(G, P) P.msg("TOET TOET!", 1) end,
+        busbaan_done = function(G, P) P.add(1000); G.km = max(0, (G.km or 0) - 2); P.msg("FILE OMZEILD!", 2) end,
     }
     T.on.ramp_done = function(G, P, r) if r.id == "busbaan" then T.on.busbaan_done(G, P) end end
-    function T.draw_bg(out, G, P, put)
-        local d = {}
-        for y = 0, 1080, 60 do d[#d + 1] = A.rect(212, y, 6, 32) .. A.rect(422, y, 6, 32) end
-        put("5A5D63", table.concat(d))
-        local z = {}
-        for x = 180, 420, 40 do z[#z + 1] = A.rect(x, 700, 22, 60) end   -- a zebra crossing
-        put("3E4148", table.concat(z))
-        put("3A3A3A", A.rect(30, 380, 30, 70))                             -- the speed camera
-        put(now() - (G.flash_t or 0) < 0.25 and "FFFFFF" or "8A8A8A", A.circle(45, 400, 8))
-        if now() - (G.flash_t or 0) < 0.12 then put("FFFFFF", A.rect(0, 0, 640, 1080), 120) end
+
+    -- ── drawing ──
+    local function bgr(c) return c:sub(5, 6) .. c:sub(3, 4) .. c:sub(1, 2) end
+    local function shade(c, f)                            -- lighter (f > 1) or darker (f < 1)
+        local r, g, b = tonumber(c:sub(1, 2), 16), tonumber(c:sub(3, 4), 16), tonumber(c:sub(5, 6), 16)
+        local function m(v) return min(255, math.floor(f > 1 and v + (255 - v) * (f - 1) or v * f)) end
+        return fmt("%02X%02X%02X", m(r), m(g), m(b))
     end
-    function T.draw_bumper(out, put, bu, i, fl)
-        local l = light(bu.n)
-        put(fl and "FFFFFF" or "202020", A.rect(bu.x - 22, bu.y - 36, 44, 72))
-        local cols = { "E53935", "FFA726", "43A047" }
-        for k = 0, 2 do
-            local on = (k == 0 and l == 0) or (k == 1 and l == 1) or (k == 2 and l == 2)
-            put(on and cols[k + 1] or "3A3A3A", A.circle(bu.x, bu.y - 22 + k * 22, 9))
+    -- a polygon in a car's own frame (u forward, v to its right) -> an ASS path in table px
+    local function poly(c, p, ox, oy)
+        local ca, sa = cos(c.a), sin(c.a)
+        local x0, y0 = c.x + (ox or 0), c.y + (oy or 0)
+        local s = {}
+        for i = 1, #p, 2 do s[#s + 1] = fmt("%d %d", x0 + p[i] * ca - p[i + 1] * sa, y0 + p[i] * sa + p[i + 1] * ca) end
+        return "m " .. s[1] .. " l " .. table.concat(s, " ", 2) .. " "
+    end
+    local function box(c, u0, u1, v0, v1) return poly(c, { u0, v0, u1, v0, u1, v1, u0, v1 }) end
+    -- one car into the colour buckets (each colour = one ASS event for all cars)
+    local function car_paths(add, c, braking)
+        local l, w = c.len / 2, c.wid / 2
+        local body = { l - 9, -w, l, -w + 9, l, w - 9, l - 9, w, -l + 6, w, -l, w - 6, -l, -w + 6, -l + 6, -w }
+        add("000000", poly(c, body, 5, 7), 150)                                   -- the shadow
+        if c.truck then
+            add(c.col, poly(c, { l - 34, -w, l - 34, w, -l + 2, w, -l, w - 2, -l, -w + 2, -l + 2, -w }))
+            add(shade(c.col, 0.82), box(c, -l + 10, l - 40, -2, 2) .. box(c, -l + 6, -l + 10, -w + 3, w - 3))
+            add(c.cab, poly(c, { l - 30, -w + 2, l - 4, -w + 2, l, -w + 8, l, w - 8, l - 4, w - 2, l - 30, w - 2 }))
+            add("26303A", box(c, l - 12, l - 5, -w + 6, w - 6))
+            add("FFF2B0", box(c, l - 3, l, -w + 4, -w + 10) .. box(c, l - 3, l, w - 10, w - 4))
+            add(braking and "FF3030" or "7A1414", box(c, -l, -l + 3, -w + 3, -w + 9) .. box(c, -l, -l + 3, w - 9, w - 3))
+            return
+        end
+        add(c.col, poly(c, body))
+        add(shade(c.col, c.col == "2B2E33" and 1.5 or 0.78), box(c, -l * 0.42, l * 0.2, -w + 6, w - 6))   -- the roof
+        add("26303A", poly(c, { l * 0.22, -w + 6, l * 0.52, -w + 9, l * 0.52, w - 9, l * 0.22, w - 6 })   -- windscreen
+            .. box(c, -l * 0.66, -l * 0.46, -w + 8, w - 8))                                            -- rear window
+        add("FFF2B0", box(c, l - 4, l, -w + 4, -w + 11) .. box(c, l - 4, l, w - 11, w - 4))
+        add(braking and "FF3030" or "7A1414", box(c, -l, -l + 4, -w + 4, -w + 11) .. box(c, -l, -l + 4, w - 11, w - 4))
+    end
+    local function red_paths(add, r)
+        local l, w = r.len / 2, r.wid / 2
+        local body = { l - 12, -w, l, -w + 12, l, w - 12, l - 12, w, -l + 6, w, -l, w - 6, -l, -w + 6, -l + 6, -w }
+        add("000000", poly(r, body, 6, 8), 140)
+        add("E3201B", poly(r, body))
+        add("FFFFFF", box(r, -l, l, -6, -2) .. box(r, -l, l, 2, 6))              -- racing stripes
+        add("A01410", box(r, -l * 0.40, l * 0.18, -w + 7, -7) .. box(r, -l * 0.40, l * 0.18, 7, w - 7))
+        add("1C2229", poly(r, { l * 0.20, -w + 6, l * 0.55, -w + 10, l * 0.55, w - 10, l * 0.20, w - 6 })
+            .. box(r, -l * 0.66, -l * 0.46, -w + 8, w - 8)
+            .. box(r, -l - 4, -l + 3, -w - 2, w + 2))                           -- and a spoiler
+        add("FFF8D0", box(r, l - 4, l, -w + 4, -w + 12) .. box(r, l - 4, l, w - 12, w - 4))
+    end
+    local function lane_blocked(G, l)
+        for _, c in ipairs(G.cars) do
+            if (c.state == "crash" or c.state == "wreck") and abs(c.x - l.x) < LW * 0.6 and c.y > RD.y0 and c.y < RD.y1 then
+                return true
+            end
+        end
+        return false
+    end
+    function T.draw_mid(out, G, P, put)
+        if not G.cars then return end
+        local t = now()
+        -- the traffic on the road: only between the gantry and the viaduct (it drives under them)
+        local buckets, order = {}, {}
+        local function add_to(key, col, path, alpha)
+            local k = key .. col .. (alpha or 0)
+            if not buckets[k] then buckets[k] = { col = col, alpha = alpha or 0, clip = key == "clip", p = {} }; order[#order + 1] = k end
+            local bk = buckets[k]
+            bk.p[#bk.p + 1] = path
+        end
+        local clip = function(col, path, alpha) add_to("clip", col, path, alpha) end
+        local free = function(col, path, alpha) add_to("free", col, path, alpha) end
+        local fast = G.flow > 1.3
+        for _, c in ipairs(G.cars) do
+            if c.state == "drive" then
+                car_paths(clip, c, c.brake)
+                if fast then                                                  -- speed streaks
+                    local y = c.y - c.dir * (c.len / 2 + 10)
+                    clip("FFFFFF", P.thick(c.x - 12, y, c.x - 12, y - c.dir * 34, 3) .. P.thick(c.x + 12, y, c.x + 12, y - c.dir * 26, 3), 120)
+                end
+            end
+        end
+        red_paths(clip, G.red)
+        for _, k in ipairs(order) do
+            local bk = buckets[k]
+            if bk.clip then
+                out[#out + 1] = fmt("{\\an7\\pos(%d,0)\\clip(%d,%d,%d,%d)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+                    TX, TX, RD.y0, TX + 640, RD.y1, bgr(bk.col), bk.alpha, table.concat(bk.p))
+            end
+        end
+        -- the viaduct at the bottom, the sign gantry at the top
+        put("000000", A.rect(RD.x0, RD.y1 + 12, RD.x1 - RD.x0, 8), 160)
+        put("9C9A92", A.rect(RD.x0, RD.y1 - 6, RD.x1 - RD.x0, 18))
+        put("6E6C66", A.rect(RD.x0, RD.y1 - 6, RD.x1 - RD.x0, 3) .. A.rect(RD.x0, RD.y1 + 9, RD.x1 - RD.x0, 3))
+        put("000000", A.rect(RD.x0, RD.y0 + 2, RD.x1 - RD.x0, 6), 170)
+        put("767C84", A.rect(RD.x0, RD.y0 - 12, RD.x1 - RD.x0, 12))
+        put("4A4F55", A.rect(RD.x0, RD.y0 - 3, RD.x1 - RD.x0, 3))
+        -- the matrix signs over the lanes: a red cross over a lane with a wreck in it, 50 in a jam,
+        -- a green arrow in a green wave
+        local boxes, reds, blacks, greens, crosses, lamps = {}, {}, {}, {}, {}, {}
+        local jam, wave = t < G.jam_until, t < G.wave_until
+        for _, l in ipairs(LANES) do
+            local x, y = l.x, RD.y0 + 4
+            boxes[#boxes + 1] = A.rect(x - 22, y, 44, 38)
+            if lane_blocked(G, l) then
+                crosses[#crosses + 1] = P.thick(x - 12, y + 8, x + 12, y + 30, 5) .. P.thick(x + 12, y + 8, x - 12, y + 30, 5)
+            elseif jam then
+                reds[#reds + 1] = A.circle(x, y + 19, 16)
+                blacks[#blacks + 1] = A.circle(x, y + 19, 12)
+                out[#out + 1] = A.text(TX + x, y + 19, 5, 17, "FFFFFF", "50")
+                if math.floor(t * 3) % 2 == 0 then lamps[#lamps + 1] = A.circle(x - 18, y + 4, 3) .. A.circle(x + 18, y + 34, 3)
+                else lamps[#lamps + 1] = A.circle(x + 18, y + 4, 3) .. A.circle(x - 18, y + 34, 3) end
+            elseif wave then
+                local d = l.dir
+                greens[#greens + 1] = P.thick(x, y + 19 - 11 * d, x, y + 19 + 9 * d, 5)
+                    .. fmt("m %d %d l %d %d %d %d ", x - 9, y + 19 + 4 * d, x + 9, y + 19 + 4 * d, x, y + 19 + 15 * d)
+            end
+        end
+        put("111214", table.concat(boxes))
+        put("E02020", table.concat(reds) .. table.concat(crosses))
+        put("111214", table.concat(blacks))
+        put("3CE060", table.concat(greens))
+        put("FFB020", table.concat(lamps))
+        -- cars off the road: over everything (they fly), towed ones fade
+        for _, c in ipairs(G.cars) do
+            if c.state ~= "drive" then
+                local a = c.state == "tow" and math.floor(min(1, (t - c.t) / 0.8) * 255) or 0
+                car_paths(function(col, path, al)                      -- gone at the table's edge
+                    out[#out + 1] = fmt("{\\an7\\pos(%d,0)\\clip(%d,0,%d,1080)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+                        TX, TX, TX + 640, bgr(col), max(al or 0, a), path)
+                end, c, false)
+            end
+        end
+        if now() - (G.flash_t or 0) < 0.12 then put("FFFFFF", A.rect(0, 0, 640, 1080), 120) end    -- flitspaal
+    end
+
+    -- the scoreboard: a green wave, a jam (a matrix board), a bump bonus
+    function T.panel(out, G, P, x)
+        local t = now()
+        local function sh(col, path, a) out[#out + 1] = A.shape(col, path, 0, 0, a) end
+        if t < (G.bump_t or -10) + 1.6 then
+            local k = (t - G.bump_t) / 1.6
+            local s = 1 + 0.5 * math.exp(-k * 6)
+            sh("FF2AA0", star_path(x, 820, 150 * s), math.floor(k * 200))
+            out[#out + 1] = A.text(x, 820, 5, math.floor(64 * s), "FFF04A", "BUMP BONUS!")
+            out[#out + 1] = A.text(x, 880, 5, 40, "FFFFFF", "+1500")
+        elseif t < G.wave_until then
+            local left = G.wave_until - t
+            local pulse = 0.5 + 0.5 * sin(t * 9)
+            for i = 0, 3 do                                -- chevrons running up
+                local y = 880 - ((t * 140 + i * 40) % 160)
+                sh("39E15A", fmt("m %d %d l %d %d %d %d %d %d %d %d %d %d ", x - 200, y, x - 180, y - 20, x - 160, y,
+                    x - 168, y + 8, x - 180, y - 4, x - 192, y + 8), 60 + i * 30)
+                sh("39E15A", fmt("m %d %d l %d %d %d %d %d %d %d %d %d %d ", x + 160, y, x + 180, y - 20, x + 200, y,
+                    x + 192, y + 8, x + 180, y - 4, x + 168, y + 8), 60 + i * 30)
+            end
+            out[#out + 1] = A.text(x, 800, 5, math.floor(62 + 8 * pulse), "39E15A", "GROENE GOLF")
+            out[#out + 1] = A.text(x, 862, 5, 40, "FFFFFF", "ALLES x2")
+            sh("1C3A22", A.rect(x - 200, 975, 400, 14))
+            sh("39E15A", A.rect(x - 200, 975, math.floor(400 * left / 8), 14))
+        elseif t < G.jam_until then
+            local left = G.jam_until - t
+            sh("0B0B0C", A.rect(x - 230, 770, 460, 120))
+            sh("3A3A3A", A.rect(x - 230, 770, 460, 4) .. A.rect(x - 230, 886, 460, 4)
+                .. A.rect(x - 230, 770, 4, 120) .. A.rect(x + 226, 770, 4, 120))
+            local on = math.floor(t * 3) % 2 == 0
+            sh("FFB020", A.circle(x - 205, 795, 9) .. A.circle(x + 205, 865, 9), on and 0 or 200)
+            sh("FFB020", A.circle(x + 205, 795, 9) .. A.circle(x - 205, 865, 9), on and 200 or 0)
+            out[#out + 1] = A.text(x, 808, 5, 50, "FFB020", "FILE")
+            out[#out + 1] = A.text(x, 860, 5, 40, "FFB020", fmt("%d KM  -  STAP UIT", G.km))
+            sh("3A2A0A", A.rect(x - 200, 975, 400, 14))
+            sh("FFB020", A.rect(x - 200, 975, math.floor(400 * left / 8), 14))
+        else
+            out[#out + 1] = A.text(x, 810, 5, 36, "FF7A1A", fmt("FILE: %d km", G.km or 0))
+            out[#out + 1] = A.text(x, 856, 5, 32, "D0D8E8", fmt("van de weg: %d", G.crashed or 0))
         end
     end
-    function T.draw_mover(out, G, P, put, m)  -- the car: a red box with windows, nose the way it drives
-        local d = (m.vx or 0) < 0 and -1 or 1
-        put("D03030", A.rect(m.x - 30, m.y - 16, 60, 32))
-        put("A0C8E8", A.rect(m.x + d * 6 - 8, m.y - 12, 16, 24))
-        put("FFF0A0", A.circle(m.x + d * 28, m.y - 10, 4) .. A.circle(m.x + d * 28, m.y + 10, 4))
-        return true
-    end
-    function T.panel(out, G, P, x)
-        out[#out + 1] = A.text(x, 650, 5, 36, "FF7A1A", fmt("FILE: %d km", G.km or 0))
+    -- without art: the road drawn (the art is tools/pinball_road.py)
+    function T.draw_bg(out, G, P, put)
+        setup(P)
+        put("4A8040", A.rect(0, 0, RD.x0, 1080))
+        local d = { A.rect(RD.x0 + 3, 0, 5, 1080), A.rect(RD.x1 - 8, 0, 4, 1080) }
+        for i = 1, #LANES - 1 do
+            local x = RD.x0 + LW * i
+            if LANES[i].dir ~= LANES[i + 1].dir then d[#d + 1] = A.rect(x - 7, 0, 4, 1080) .. A.rect(x + 3, 0, 4, 1080)
+            else for y = -20, 1080, 90 do d[#d + 1] = A.rect(x - 2, y, 4, 30) end end
+        end
+        d[#d + 1] = A.rect(RD.x0 + LW * #LANES - 3, 0, 6, 1080)
+        put("E8E8E2", table.concat(d))
     end
 end
 

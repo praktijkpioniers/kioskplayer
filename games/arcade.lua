@@ -114,6 +114,28 @@ function A.add_score(name, score, keep)
     return place
 end
 
+-- a sound effect: games/sfx/<name>.wav (tools/make_sfx.py), in a subprocess (no mixer in Lua; a
+-- spawn costs < 0.1 ms). paplay first; if that fails once, aplay from then on. One name at most
+-- every `gap` seconds, so a burst of hits doesn't stack up twenty processes.
+local SFX_DIR = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "sfx/"
+local players, sfx_last = { { "paplay" }, { "aplay", "-q" } }, {}
+function A.sound(name, gap)
+    local t = mp.get_time()
+    if t - (sfx_last[name] or -1) < (gap or 0.12) or not players[1] then return end
+    sfx_last[name] = t
+    local args = {}
+    for _, a in ipairs(players[1]) do args[#args + 1] = a end
+    args[#args + 1] = SFX_DIR .. name .. ".wav"
+    local tried = players[1]
+    mp.command_native_async({ name = "subprocess", args = args, playback_only = false, capture_stderr = true },
+        function(ok, r)
+            if (not ok or (r and r.status ~= 0 and r.status ~= nil)) and players[1] == tried then
+                msg.warn("sound: " .. tried[1] .. " failed, " .. (players[2] and players[2][1] or "no sound from now on"))
+                table.remove(players, 1)
+            end
+        end)
+end
+
 -- a blinking "press a button" line for the attract mode
 function A.attract_text(out, y, x, size)
     if math.floor(mp.get_time() * 1.5) % 2 == 0 then

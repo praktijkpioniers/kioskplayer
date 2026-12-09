@@ -95,6 +95,12 @@ function P.table() return { TW = TW, TH = TH, TX = TX, L = L, byid = byid, drops
 function P.el(id) return byid[id] end
 
 -- ── score, messages, events ──
+-- a sound effect, only for a person playing (never in attract mode or the simulation)
+local SOUND_ATTRACT = false                     -- script-message pinball-sound on: the robot too (a demo)
+function P.sound(name, gap)
+    if CLOCK or (G.auto and not SOUND_ATTRACT) then return end
+    A.sound(name, gap)
+end
 local function message(text, s) G.msg, G.msg_t = text, now() + (s or 2.5) end
 P.msg = message
 local function add(points) G.score = G.score + math.floor(points) end
@@ -162,6 +168,8 @@ local function respond(b, nx, ny, pen, e, cvx, cvy, kick)
     end
     return false, 0
 end
+
+P.respond, P.R = respond, R
 
 local function hit_seg(b, ax, ay, bx, by, rr)
     local cx, cy = closest(ax, ay, bx, by, b.x, b.y)
@@ -257,6 +265,7 @@ local function collide(b)
             end
         end
     end
+    if T.collide then T.collide(G, P, b) end        -- the theme's own moving things (SPITSUUR's traffic)
     for _, f in ipairs(flippers) do
         local tx, ty = f.x + f.len * math.cos(f.a), f.y + f.len * math.sin(f.a)
         local nx, ny, pen, cx, cy = hit_seg(b, f.x, f.y, tx, ty, FLIP_R)
@@ -837,6 +846,8 @@ function P.run(theme)
     load_table(T.key)
     load_art()
     mp.register_script_message("pinball-sim", function(n) simulate(tonumber(n) or 50) end)
+    mp.register_script_message("pinball-sound", function(v) SOUND_ATTRACT = v == "on" end)
+    mp.register_script_message("pinball-test", function(what) if T.test then T.test(G, P, what) end end)
     A.run{ name = theme.name, update = update, draw = draw, press = press, backdrop = not ART and theme.colours.backdrop or false,
            reset = function() new_game(true) end,
            stop = function() for slot in pairs(shown) do sprite_off(slot) end end }

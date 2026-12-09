@@ -293,25 +293,21 @@ def common(outlanes=False, lanes=("A", "B", "C"), lane_group="top"):
 
 
 def table_verkeer():
+    """SPITSUUR: the table is a motorway. 5.5 lanes: two coming down on the left, three going up on the
+    right (we drive on the right), a half-width hard shoulder with roadworks. The traffic itself (and
+    the red car that ignores every rule) lives in the theme; the road's geometry is here."""
     els = common(lanes=("A", "1", "2"))
-    # three traffic-light bumpers in a triangle
-    els += [{"id": f"light{i + 1}", "type": "bumper", "x": x, "y": y, "r": 34, "kick": 480, "art": "verkeer_trafficlight"}
-            for i, (x, y) in enumerate([(230, 420), (410, 420), (320, 520)])]
-    # the roundabout: a turntable left of centre, the speed camera zone on the left orbit
-    els += [{"id": "rotonde", "type": "turntable", "x": 170, "y": 600, "r": 52, "omega": 3.0, "art": "verkeer_roundabout"}]
     els += [{"id": "flitspaal", "type": "zone", "rect": [24, 330, 70, 160], "effect": "sensor", "art": "verkeer_speedcam"}]
-    # cones: a drop bank on the right
-    els += drop_bank("cone", [570, 560], [570, 700], 3)
-    # the jam: a saucer; a car drives across the middle (a mover)
-    els += [{"id": "file", "type": "saucer", "x": 470, "y": 640, "hold": 1.6, "eject": [-520, -320]}]
-    els += [{"id": "auto", "type": "mover", "path": [[110, 330], [530, 330]], "speed": 120, "r": 24, "loop": False,
-             "art": "verkeer_car"}]
+    # roadworks on the hard shoulder: a drop bank of cones
+    els += drop_bank("cone", [570, 470], [570, 650], 3)
     # the bus lane: a ramp from the left up over the top, out on the right
     els += [{"id": "busbaan", "type": "ramp", "entry": [40, 760, 92, 740], "min_v": 900,
              "path": [[66, 740], [60, 500], [110, 260], [320, 120], [500, 230], [540, 420], [520, 560]],
              "exit_v": [-200, 300]}]
-    return {"name": "flipper_verkeer", "slope": 6.5, "drag": 0.06, "base": base(), "elements": els,
-            "art": {"playfield": "verkeer_playfield", "panel": "verkeer_panel"}}
+    # y0..y1: the stretch of road you see, between the sign gantry and the viaduct
+    road = {"x0": 20, "x1": 580, "y0": 196, "y1": 728, "dirs": [1, 1, -1, -1, -1], "shoulder": 0.5}
+    return {"name": "flipper_verkeer", "slope": 6.5, "drag": 0.06, "base": base(), "elements": els, "road": road,
+            "art": {"playfield": "verkeer_road", "panel": "verkeer_panel"}}
 
 
 def table_winter():
