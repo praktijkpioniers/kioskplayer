@@ -45,7 +45,7 @@ language, a theme preview (`themes_force`) for a day. New actions go in `App.ADM
   Removal = the unfix path ({"tag","fixed":false}); after it track answers 404.
 - Allow-list on track and in the player. Registry-crafted tags only get harmless actions (themes, subtitles):
   EM 125 kHz tags clone trivially, so disruptive ones (screen off, reboot) stay in the player's offline admin_tags.
-- **To do in the player: debounce.** A band lying on the reader re-fires every ~3.5 s, so a toggle needs a ~10 s
-  hold-off per tag+reader, or it flips back on its own.
+- Debounce (done 2026-12-09): a band lying on the reader re-fires every ~3.5 s, so a staff tag is ignored on a reader
+  until it has been away `admin_debounce_s` (10) seconds since its last read; it acts once, never flips back.
 - Phone: staff menu key -> 2-digit action code (table in the phone's config) -> scan the tag; a staff tag scanned
   at the phone only says "staff tag". Local copy in fixed.json.

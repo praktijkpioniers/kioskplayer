@@ -192,6 +192,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # the last back to normal), game:<name> (that game). The registry may answer {"action": ...}
     # for a staff tag too.
     "admin_tags": {},
+    # a staff tag lying on the reader re-fires every few seconds: ignore it on that reader until it
+    # has been away this long (seconds since its last read, so it never flips back on its own)
+    "admin_debounce_s": 10,
     # game mode (gamemode.py, games/*.lua): which games an admin "games" tag cycles through, back
     # to normal after games_timeout_s without a press (or both buttons held 3 s); games_keys: which
     # GPIO button is the game's LEFT and which its RIGHT. A visitor's tag always ends a game.
@@ -1405,12 +1408,26 @@ class App:
         except Exception:
             return lang
 
+    def _admin_bounced(self, tag: str, info: dict) -> bool:
+        """True if this staff tag was read on this reader less than admin_debounce_s ago (every read,
+        bounced or not, restarts the wait): a tag left on the reader acts once."""
+        seen = self.__dict__.setdefault("_admin_seen", {})
+        key = (self.registry_id(tag) or self.tag_key(tag), info.get("id") or info.get("name", ""))
+        t, last = time.monotonic(), seen.get(key)
+        seen[key] = t
+        if last is not None and t - last < float(self.cfg.get("admin_debounce_s", 10) or 0):
+            log(f"ADMIN {tag}: again within {t - last:.1f} s on '{info.get('name')}', ignored")
+            return True
+        return False
+
     def _handle_tag(self, tag: str, info: dict) -> None:
         """A tag was read: choose its language, tell the room, and note it for the web page."""
         reg = info.pop("_registry", None)
         action = (getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
                   or (reg or {}).get("action"))
         if action:
+            if self._admin_bounced(tag, info):
+                return
             self._note_tag(tag, info, f"admin {action}")
             self._admin_action(action, tag)
             return

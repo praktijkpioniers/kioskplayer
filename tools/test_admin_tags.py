@@ -40,6 +40,8 @@ def check(what, got, want):
     ok = got == want; fails += not ok
     print(("ok  " if ok else "FAIL"), what, "" if ok else f"got {got!r} want {want!r}")
 
+# debounce: off for the rapid scans below, tested on its own at the end
+kp.DEFAULT_CONFIG = dict(kp.DEFAULT_CONFIG, admin_debounce_s=0)
 TAGS = {"0000000101": "themes:toggle", "102": "themes:off", "0000000103": "Themes:On", "0000000104": "screen:fly"}
 a = app({"admin_tags": TAGS, "rfid_tags": {"0000000101": "de"}, "themes_enabled": True,
          "tag_registry_url": "http://127.0.0.1:9/api/tags"})
@@ -86,4 +88,16 @@ k = len(shared)
 c._handle_tag("0000000101", dict(reader))
 check("alone: off, nothing shared", (c.cfg["themes_enabled"], len(shared)), (False, k))
 
+
+# debounce: a tag left on the reader re-fires every ~3.5 s; it must act once, not flip back
+clock = [1000.0]; kp.time.monotonic = lambda: clock[0]
+d = app({"admin_tags": {"0000000101": "themes:toggle"}, "themes_enabled": True, "admin_debounce_s": 10})
+for _ in range(6):                                  # lying there for ~20 s
+    d._handle_tag("0000000101", dict(reader)); clock[0] += 3.5
+check("lying on the reader: toggled once", d.cfg["themes_enabled"], False)
+clock[0] += 10
+d._handle_tag("0000000101", dict(reader))
+check("taken away 10 s, shown again: toggles", d.cfg["themes_enabled"], True)
+d._handle_tag("0000000101", dict(reader, id="other:reader"))
+check("another reader is its own", d.cfg["themes_enabled"], False)
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)
