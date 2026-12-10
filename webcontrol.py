@@ -25,6 +25,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -579,6 +580,20 @@ def _rfid_state(cfg: dict, name: str):
         return None
 
 
+# staff actions the player takes on its control port (kioskplayer.App.do_action, STAFF_TAGS.md)
+ACTION_RE = re.compile(r"(themes|arcade|power):(on|off|toggle)|game:[a-z0-9_]+|games")
+
+
+def send_action(action: str) -> None:
+    """A staff action to the player ("action power:off"); it answers in player_state.json."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.sendto(f"action {action}\n".encode("ascii"), CONTROL_UDP_ADDR)
+        s.close()
+    except Exception:
+        pass
+
+
 def _tag_key(tag: object) -> str:
     return str(tag).strip().lower().lstrip("0") or "0"
 
@@ -790,6 +805,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, render_tags_page(cfg))
             return
 
+        # ── staff actions as an API (a Home Assistant RESTful switch, curl): how it stands ──
+        if path == "/api/state":
+            if not self._require_files_auth(cfg):
+                return
+            st = _rfid_state(cfg, "player_state.json") or {}
+            self._send(200, json.dumps(st), content_type="application/json")
+            return
+
         self._send(404, "Not found", content_type="text/plain; charset=utf-8")
 
     def do_POST(self) -> None:
@@ -815,6 +838,25 @@ class Handler(BaseHTTPRequestHandler):
                 send_button("sub")
                 self._send(200, render_page(cfg, "Subtitle button sent"))
                 return
+
+        # ── a staff action: POST /api/action {"action": "power:toggle"} (or action=... as a form) ──
+        if path == "/api/action":
+            if not self._require_files_auth(cfg):
+                return
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            body = self.rfile.read(length).decode("utf-8", "replace") if length else ""
+            try:
+                action = str(json.loads(body).get("action", ""))
+            except (ValueError, AttributeError):
+                action = (parse_qs(body).get("action") or [""])[0]
+            action = action.strip().lower()
+            if not ACTION_RE.fullmatch(action):
+                self._send(400, json.dumps({"ok": False, "error": f"unknown action {action!r}"}),
+                           content_type="application/json")
+                return
+            send_action(action)
+            self._send(202, json.dumps({"ok": True, "action": action}), content_type="application/json")
+            return
 
         # ── RFID tags -> language (auth protected) ─────────────────────────────
         if path == "/tags/save":

@@ -158,27 +158,31 @@ Frames that really reach the screen (x11grab at 60 fps, unique frames counted):
   with `script-message`; what the game sends with `mp.commandv("script-message", ...)` arrives at
   the player's IPC connection as a `client-message` event. Tested both ways.
 
-### In the player: game mode (gamemode.py)
+### In the player: the arcade (gamemode.py, menu.lua)
 
-A staff tag switches a screen into an arcade:
+A staff tag switches a screen into an arcade (STAFF_TAGS.md):
 
-    "admin_tags": {"0008215582": "games"}        each read: the next game, after the last: back to normal
-    "admin_tags": {"0008215583": "game:snake"}   straight to that game
+    "admin_tags": {"0008215582": "arcade:toggle"}   the arcade menu; the tag again: back to normal
+    "admin_tags": {"0008215583": "game:snake"}      straight to that game
 
-The tag registry can answer `{"action": "games"}` for a tag as well (that hook already existed).
-In game mode the video stops, the backdrop is paused (60 fps), themes are hidden, and the two GPIO
-buttons go to the game as keydown/keyup (`games_keys`: subtitle = LEFT, play = RIGHT).
-Back to normal: the same tag after the last game, `games_timeout_s` (120) without a press, both
-buttons held 3 s, or **any visitor's tag** (the screen is theirs; their language is then chosen).
+The menu (`games/menu.lua`) lists `games` (those with a file): right (red) = the next, left
+(green) = start; the last line, STOPPEN, goes back. It gets the list as script-opts
+(`arcade-games=a+b+c`, `arcade-pick=<played last>`), set before it loads, and answers
+`script-message game-pick <name>` ("" = stop). In the arcade the video stops, the backdrop is paused
+(60 fps), themes are hidden, and the two GPIO buttons go to the game as keydown/keyup
+(`games_keys`: subtitle = LEFT, play = RIGHT). Back to normal: the tag again, STOPPEN,
+`games_timeout_s` (90) without a press, both buttons held 3 s in the menu (in a game: back to the
+menu), or **any visitor's tag** (the screen is theirs; their language is then chosen).
 The game says `game-started` and `game-result {...}` (logged now; later: per tag to a server).
-Test: `python3 tools/e2e_games.py <repo> <empty dir>` (real mpv, no display needed).
+Tests: `python3 tools/test_gamemode.py` (no mpv); `python3 tools/e2e_games.py <repo> <empty dir>`
+(real mpv, no display needed).
 
 ### 'Cloud' / personalised content: what it would take
 
 The Python player stays in charge; the game only draws and reads buttons.
 
-1. **A new screen use, switched by a tag.** Admin tags already run actions (`ADMIN_ACTIONS`,
-   now only `themes:*`). Add e.g. `games` / `play:<name>` / `show:<url>`. The player pauses its
+1. **A new screen use, switched by a tag.** Admin tags already run actions (`App.do_action`:
+   themes, arcade, game, power). Add e.g. `games` / `play:<name>` / `show:<url>`. The player pauses its
    video, `load-script`s the game and sends `game-start {tag, game, settings}`. On `game-over`,
    or after a time-out, it unloads the game and goes back to its own loop.
 2. **Per tag, from the server.** The tag registry (`tag_registry_url`, already live) answers

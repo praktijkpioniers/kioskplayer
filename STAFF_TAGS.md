@@ -24,20 +24,42 @@ on the web page's tag list as `admin <action>`.
 
 | action | what it does |
 |---|---|
-| `themes:on` | seasonal theming on |
-| `themes:off` | seasonal theming off (also ends a forced preview, `themes_force`) |
-| `themes:toggle` | on <-> off |
+| `themes:on` / `off` / `toggle` | seasonal theming (off also ends a forced preview, `themes_force`); shared with the room |
+| `arcade:on` / `off` / `toggle` | the arcade menu (`games` = `arcade:toggle`): right (red) = next game, left (green) = start |
+| `game:<name>` | that game at once |
+| `power:on` / `off` / `toggle` | the screen off: video and arcade stopped, blanked (in hardware when `blank_mode` can), buttons and visitors' tags ignored, kept in config.json (`power_on`) over a restart. **Only from the player's own `admin_tags`** (see below) |
 
 Theming is saved in config.json and, with `themes_scope: room`, shared with the room the way the web
 page's theme settings are: one scan switches every screen in the room. The screen says
-"Seizoensthema: aan/uit" for 2.5 s. An unknown action is logged (`ADMIN ... unknown action`) and does
-nothing.
+"Seizoensthema: aan/uit" for 2.5 s (not while it is off). An unknown action is logged
+(`ADMIN ... unknown action`) and does nothing. While the screen is off only staff tags work
+(`power`, `themes`); an arcade tag is ignored.
+
+The arcade: the staff tag opens a menu of the games (`games` in config.json, those with a .lua
+file). Back to the player: the tag again, the menu's last line STOPPEN, `games_timeout_s` (90)
+without a press, both buttons held 3 s in the menu (in a game: back to the menu), or any visitor's
+tag. The arcade is only reachable with a staff tag (or the control port below).
+
+## One entry for all sources (and later Home Assistant)
+
+A tag, the web page and anything else go through the same `App.do_action()`:
+
+- **control port**: `action <a>` as a UDP line to 127.0.0.1:9999 (what webcontrol uses).
+- **webcontrol API** (the web page's login, basic auth):
+  `POST /api/action` with `{"action": "power:toggle"}` (or `action=...` as a form) -> 202;
+  `GET /api/state` -> `{"power": "on", "themes": "on", "arcade": "off", "game": "", "state": "IDLE", "ts": ...}`.
+  The player writes that state to `rfid_state_dir/player_state.json` on every change.
+  That pair is what a Home Assistant RESTful switch needs (`resource` /api/state, `body_on`
+  `{"action":"power:on"}`, `is_on_template` on `power`), so the player needs nothing new for HA.
+  Until then track can call the same API.
 
 ## Later (ideas, not built)
 
-Screen off/on, reboot, subtitles on/off/default, start/stop behaviour (`rfid_mode`), the default
-language, a theme preview (`themes_force`) for a day. New actions go in `App.ADMIN_ACTIONS` and
-`App._admin_action`, with a test in `tools/test_admin_tags.py`.
+`bug:report` (tell the admins which screen was tagged: through track now, HA later), reboot,
+subtitles on/off/default, start/stop behaviour (`rfid_mode`), the default language, a theme
+preview (`themes_force`) for a day. A new action: `App.ADMIN_AREAS` (and `REGISTRY_SAFE` if a
+registry tag may do it), a branch in `App.do_action`, `ACTION_RE` in webcontrol.py, a test in
+`tools/test_admin_tags.py`.
 
 ## Agreed with museumphone (2026-12-03), parked until René picks it up again
 
@@ -47,5 +69,6 @@ language, a theme preview (`themes_force`) for a day. New actions go in `App.ADM
   EM 125 kHz tags clone trivially, so disruptive ones (screen off, reboot) stay in the player's offline admin_tags.
 - Debounce (done 2026-12-09): a band lying on the reader re-fires every ~3.5 s, so a staff tag is ignored on a reader
   until it has been away `admin_debounce_s` (10) seconds since its last read; it acts once, never flips back.
+- Built 2026-12-10: the player refuses a registry action outside `REGISTRY_SAFE` (themes, arcade, game).
 - Phone: staff menu key -> 2-digit action code (table in the phone's config) -> scan the tag; a staff tag scanned
   at the phone only says "staff tag". Local copy in fixed.json.

@@ -187,20 +187,26 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "rfid_tags": {},
     # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
     # language, here on the screen without asking the registry: {"0004123456": "themes:toggle", ...}.
-    # Actions: themes:on, themes:off, themes:toggle (seasonal theming; shared with the room like the
-    # web page's theme settings); games (the screen as an arcade: each read the next game, after
-    # the last back to normal), game:<name> (that game). The registry may answer {"action": ...}
-    # for a staff tag too.
+    # Actions (STAFF_TAGS.md): themes:on|off|toggle (seasonal theming; shared with the room like the
+    # web page's theme settings); arcade:on|off|toggle (the arcade menu: right = next game, left =
+    # start; "games" = arcade:toggle), game:<name> (that game at once); power:on|off|toggle (the
+    # screen off and deaf to buttons and visitors' tags until switched on again, kept over a
+    # restart). The registry may answer {"action": ...} for a staff tag too, but never power:
+    # EM tags clone trivially. The same actions come in on the control port ("action <a>": the
+    # web page's /api/action, later Home Assistant).
     "admin_tags": {},
     # a staff tag lying on the reader re-fires every few seconds: ignore it on that reader until it
     # has been away this long (seconds since its last read, so it never flips back on its own)
     "admin_debounce_s": 10,
-    # game mode (gamemode.py, games/*.lua): which games an admin "games" tag cycles through, back
-    # to normal after games_timeout_s without a press (or both buttons held 3 s); games_keys: which
-    # GPIO button is the game's LEFT and which its RIGHT. A visitor's tag always ends a game.
+    # the arcade (gamemode.py, games/*.lua): the games its menu lists, back to the player after
+    # games_timeout_s without a press (or the menu's STOPPEN; both buttons held 3 s: a game -> the
+    # menu -> the player); games_keys: which GPIO button is the game's LEFT and which its RIGHT.
+    # A visitor's tag always ends the arcade.
     "games_dir": "./games",
     "games": ["retroscoop", "water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"],
-    "games_timeout_s": 120.0,
+    "games_timeout_s": 90.0,
+    # power:off by a staff tag (or the control port), kept here so a restart doesn't undo it
+    "power_on": True,
     "games_keys": {"subtitle": "LEFT", "play": "RIGHT"},
     # the museum's tag registry (track, see the langphone design): a tag not in rfid_tags is looked
     # up as GET <url>/<10-digit tag> -> {"lang": .., "fallback": ..} (404 = unknown). "" = off.
@@ -887,6 +893,8 @@ class App:
         self.admin_tags = self._load_admin_tags(cfg)
         self.rfid_state_dir = Path(str(cfg.get("rfid_state_dir") or DEFAULT_CONFIG["rfid_state_dir"])).expanduser()
         self._tag_q: "queue.Queue[tuple[str, dict]]" = queue.Queue()
+        self._action_q: "queue.Queue[str]" = queue.Queue()      # "action <a>" on the control port
+        self.power_on = bool(cfg.get("power_on", True))
         self.tag_readers: Optional[tagreader.TagReaders] = None
         if cfg.get("rfid_enabled", True):
             self.tag_readers = tagreader.TagReaders(
@@ -1110,7 +1118,9 @@ class App:
                     continue
 
                 msg = data.decode("utf-8", "replace").strip().lower()
-                if msg == "short":
+                if msg.startswith("action "):    # a staff action (webcontrol /api/action, later HA)
+                    self._action_q.put(msg[7:].strip())
+                elif msg == "short":
                     t = time.time()
                     self.io.q.put(BtnEvent("down", t))
                     self.io.q.put(BtnEvent("up", t + 0.1))
@@ -1281,7 +1291,7 @@ class App:
             self.themes.configure(self.cfg)
             log(f"ROOM themes: level {self.cfg.get('themes_level')} (max {self.cfg.get('themes_max_level')}) from {e.get('n')}")
             return
-        if key != "lang" or not self._room_lang_shared():
+        if key != "lang" or not self._room_lang_shared() or not self.power_on:
             return
         if self.room_bus and e.get("n") == self.room_bus.node and not e.get("by"):
             return                                   # our own press, already applied
@@ -1308,23 +1318,59 @@ class App:
             return {}
         return {self.registry_id(t) or self.tag_key(t): str(a).strip().lower() for t, a in tags.items()}
 
-    ADMIN_ACTIONS = ("themes:on", "themes:off", "themes:toggle")
+    # staff actions, <area>:<verb>. One entry, do_action(), for a staff tag, the control port
+    # (webcontrol's /api/action) and later Home Assistant; player_state.json says how things stand.
+    ADMIN_AREAS = ("themes", "arcade", "power")
+    ADMIN_VERBS = ("on", "off", "toggle")
+    ADMIN_ALIASES = {"games": "arcade:toggle", "arcade": "arcade:toggle", "power": "power:toggle",
+                     "themes": "themes:toggle"}
+    # what a tag only the registry knows may do: EM 125 kHz tags clone trivially, so switching a
+    # screen off stays with tags in this player's own admin_tags
+    REGISTRY_SAFE = ("themes", "arcade", "game")
+
+    @classmethod
+    def admin_action(cls, action: object) -> str:
+        """The action in its normal form ("Games" -> "arcade:toggle"), or "" if it isn't one."""
+        a = str(action or "").strip().lower()
+        a = cls.ADMIN_ALIASES.get(a, a)
+        area, _, verb = a.partition(":")
+        if (area in cls.ADMIN_AREAS and verb in cls.ADMIN_VERBS) or (area == "game" and re.fullmatch(r"[a-z0-9_]+", verb)):
+            return a
+        return ""
 
     def _admin_action(self, action: str, tag: str) -> None:
-        """A staff tag: change a setting here (and in the room) and say so on the screen."""
-        if action == "games" or action.startswith("game:"):
-            name = action.split(":", 1)[1] if ":" in action else self.games.next_name()
-            log(f"ADMIN {tag}: {action} -> {name or 'games off'}")
-            if name:
-                self.enter_game(name)
-            elif self.state == "GAME":
+        """A staff tag: do its action here (and, for themes, in the room) and say so on the screen."""
+        self.do_action(action, src=f"tag {tag}")
+
+    def do_action(self, action: str, src: str = "") -> bool:
+        """Do a staff action; False if it is unknown or can't be done now (the screen is off)."""
+        a = self.admin_action(action)
+        if not a:
+            log(f"ADMIN {src}: unknown action {action!r}")
+            return False
+        area, _, verb = a.partition(":")
+        if area == "power":
+            self._switch_power(verb, src)
+        elif area == "themes":
+            self._switch_themes(verb, src)
+        elif not getattr(self, "power_on", True):
+            log(f"ADMIN {src}: {a} ignored, the screen is off")
+            return False
+        elif area == "arcade":
+            on = self.state != "GAME" if verb == "toggle" else verb == "on"
+            log(f"ADMIN {src}: {a} -> arcade {'on' if on else 'off'}")
+            if on and self.state != "GAME":
+                self.enter_game(None)
+            elif not on and self.state == "GAME":
                 self.leave_game()
-            return
-        if action not in self.ADMIN_ACTIONS:
-            log(f"ADMIN {tag}: unknown action {action!r}")
-            return
-        what = action.split(":", 1)[1]
-        on = (not bool(self.cfg.get("themes_enabled", True))) if what == "toggle" else what == "on"
+        else:                                         # game:<name>
+            log(f"ADMIN {src}: {a}")
+            self.enter_game(verb)
+        self._publish_state()
+        return True
+
+    def _switch_themes(self, verb: str, src: str) -> None:
+        on = (not bool(self.cfg.get("themes_enabled", True))) if verb == "toggle" else verb == "on"
         self.cfg["themes_enabled"] = on
         if not on:
             self.cfg["themes_force"] = ""                 # a forced preview would keep a theme on
@@ -1333,16 +1379,76 @@ class App:
         except Exception as ex:
             log(f"ADMIN config not saved: {ex!r}")
         self.themes.configure(self.cfg)
-        log(f"ADMIN {tag}: {action} -> seasonal theming {'on' if on else 'off'}")
+        log(f"ADMIN {src}: themes:{verb} -> seasonal theming {'on' if on else 'off'}")
         if self._themes_shared():
             try:
                 self.room.set("themes", themes_settings(self.cfg), src="admin-tag")
             except Exception as ex:
                 log(f"ROOM themes not shared: {ex!r}")
+        if getattr(self, "power_on", True):
+            try:
+                self.renderer.ipc.show_text(f"Seizoensthema: {'aan' if on else 'uit'}", 2500)
+            except Exception:
+                pass
+
+    def _switch_power(self, verb: str, src: str) -> None:
+        """power:on|off|toggle. Off: no video, no arcade, the screen blanked (in hardware when
+        blank_mode can), buttons and visitors' tags ignored; kept in config.json over a restart."""
+        on = (not self.power_on) if verb == "toggle" else verb == "on"
+        log(f"ADMIN {src}: power:{verb} -> screen {'on' if on else 'off'}"
+            + ("" if on != self.power_on else " (already)"))
+        changed = on != self.power_on
+        self.power_on = on
+        if self.cfg.get("power_on", True) != on:
+            self.cfg["power_on"] = on
+            try:
+                save_config(self.cfg)
+            except Exception as ex:
+                log(f"ADMIN config not saved: {ex!r}")
+        if not changed:
+            return
+        if on:
+            if self.state == "SLEEP":
+                self._wake_display()
+            self.enter_idle()
+            try:
+                self.renderer.ipc.show_text("Scherm aan", 2000)
+            except Exception:
+                pass
+        else:
+            self._power_off()
+
+    def _power_off(self) -> None:
+        if self.state == "GAME":
+            self.leave_game()
+        if self.state == "PLAYING":
+            try:
+                self.renderer.stop_video()
+            except Exception as ex:
+                log(f"POWER video not stopped: {ex!r}")
+        if self.state != "SLEEP":
+            self._sleep_display()
+        if self.blanker.is_hardware_mode():
+            self._enter_hardware_powersave()              # off now, not after powersave_after_s
+        elif not self._sleep_soft_phase:
+            self._enter_soft_black()                      # blank_mode NONE: black at least
+
+    def _publish_state(self) -> None:
+        """How this screen stands, for the web page's /api/state (and so Home Assistant):
+        rfid_state_dir/player_state.json."""
         try:
-            self.renderer.ipc.show_text(f"Seizoensthema: {'aan' if on else 'uit'}", 2500)
-        except Exception:
-            pass
+            st = {"power": "on" if getattr(self, "power_on", True) else "off",
+                  "themes": "on" if self.cfg.get("themes_enabled", True) else "off",
+                  "arcade": "on" if self.state == "GAME" else "off",
+                  "game": (self.games.name or "") if self.state == "GAME" else "",
+                  "state": self.state, "ts": round(time.time(), 1)}
+            f = self.rfid_state_dir / "player_state.json"
+            self.rfid_state_dir.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(st), encoding="utf-8")
+            tmp.replace(f)
+        except Exception as e:
+            log(f"STATE not published: {e!r}")
 
     @staticmethod
     def registry_id(tag: object) -> str:
@@ -1423,13 +1529,23 @@ class App:
     def _handle_tag(self, tag: str, info: dict) -> None:
         """A tag was read: choose its language, tell the room, and note it for the web page."""
         reg = info.pop("_registry", None)
-        action = (getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
-                  or (reg or {}).get("action"))
+        action = getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
+        if not action and (reg or {}).get("action"):
+            action = reg["action"]
+            area = self.admin_action(action).partition(":")[0]
+            if area and area not in self.REGISTRY_SAFE:
+                log(f"ADMIN {tag}: {action} from the registry refused (only in admin_tags)")
+                self._note_tag(tag, info, f"admin {action} refused")
+                return
         if action:
             if self._admin_bounced(tag, info):
                 return
             self._note_tag(tag, info, f"admin {action}")
             self._admin_action(action, tag)
+            return
+        if not getattr(self, "power_on", True):
+            log(f"TAG {tag}: the screen is off (staff), ignored")
+            self._note_tag(tag, info, "screen off")
             return
         if self.state == "GAME":
             self.leave_game()                 # a visitor's tag: the screen is theirs again
@@ -1568,6 +1684,8 @@ class App:
             log(f"TAG not noted: {e!r}")
 
     def _handle_subtitle_press(self, t: float) -> None:
+        if not self.power_on:
+            return
         # Always cycle preferred language selection, even in IDLE.
         # In PLAYING (video), we also try to apply immediately.
         label = self._cycle_preferred_language(t)
@@ -1843,6 +1961,7 @@ class App:
             self.themes.set_mode(self.THEME_MODE_FOR_STATE.get(st, "hidden"))
         except Exception as e:
             log(f"themes set_mode failed: {e!r}")
+        self._publish_state()
 
     def _event_ok(self, t: float, want_kind: str) -> bool:
         if (t - self._last_raw_event_t) < self._debounce_s:
@@ -1985,8 +2104,9 @@ class App:
         self.renderer.load_idle(self._bg_path(), force=True)
         self._render_idle()
 
-    def enter_game(self, name: str) -> None:
-        """The screen as an arcade: the video stops, the game draws over a paused backdrop."""
+    def enter_game(self, name: Optional[str]) -> None:
+        """The screen as an arcade: the video stops, the game (None: the arcade menu) draws over a
+        paused backdrop."""
         if self.state != "GAME":
             if self.state == "SLEEP":
                 self._wake_display()
@@ -1997,7 +2117,7 @@ class App:
             except Exception:
                 pass
             self.renderer.load_idle(self._bg_path(), force=True)
-        if not self.games.start(name):
+        if not (self.games.start(name) if name else self.games.open_menu()):
             self.leave_game()
 
     def leave_game(self) -> None:
@@ -2444,6 +2564,10 @@ class App:
 
         is_long = self._is_long(dur)
 
+        if not self.power_on:
+            log("BUTTON: the screen is off (staff), ignored")
+            return
+
         if self.state == "SLEEP":
             self._wake_display()
             if not is_long:
@@ -2691,6 +2815,9 @@ class App:
         self.themes.reset()
         self.renderer.load_idle(self._bg_path(), force=True)
         self.enter_idle()
+        if not self.power_on:
+            log("POWER: the screen was switched off (staff), stays off")
+            self._power_off()
 
         try:
             while True:
@@ -2741,6 +2868,12 @@ class App:
                 while True:
                     try:
                         self._handle_tag(*self._tag_q.get_nowait())
+                    except queue.Empty:
+                        break
+
+                while True:
+                    try:
+                        self.do_action(self._action_q.get_nowait(), src="control")
                     except queue.Empty:
                         break
 

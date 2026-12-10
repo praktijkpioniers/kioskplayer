@@ -100,4 +100,74 @@ d._handle_tag("0000000101", dict(reader))
 check("taken away 10 s, shown again: toggles", d.cfg["themes_enabled"], True)
 d._handle_tag("0000000101", dict(reader, id="other:reader"))
 check("another reader is its own", d.cfg["themes_enabled"], False)
+
+# the action names: one form, whatever the source (tag, control port, later Home Assistant)
+check("normal forms", [kp.App.admin_action(x) for x in ("Games", "arcade", "POWER:Off", "power", "game:flipper_verkeer", "screen:fly", "power:maybe", "game:../x")],
+      ["arcade:toggle", "arcade:toggle", "power:off", "power:toggle", "game:flipper_verkeer", "", "", ""])
+
+# arcade and power: the screen's side stubbed (no mpv)
+class Blanker:
+    def __init__(self, hw): self.hw = hw
+    def is_hardware_mode(self): return self.hw
+def screen(cfg, hw=True):
+    e = app(cfg)
+    e.power_on = bool(e.cfg.get("power_on", True))
+    e.calls = []
+    e.blanker = Blanker(hw)
+    e._sleep_soft_phase = False
+    def to(st, what):
+        def f(*_a): e.calls.append(what); e.state = st
+        return f
+    e.enter_game = lambda name: (e.calls.append(f"game {name}"), setattr(e, "state", "GAME"))
+    e.leave_game, e.enter_idle = to("IDLE", "leave"), to("IDLE", "idle")
+    e._sleep_display, e._wake_display = to("SLEEP", "sleep"), lambda: e.calls.append("wake")
+    e._enter_hardware_powersave = lambda: e.calls.append("hw off")
+    e._enter_soft_black = lambda: e.calls.append("black")
+    e.renderer.stop_video = lambda: e.calls.append("stop video")
+    e.games = type("G", (), {"name": None})()
+    return e
+
+ARC = {"0000000301": "arcade:toggle", "0000000302": "power:toggle", "0000000303": "games"}
+f = screen({"admin_tags": ARC, "rfid_tags": {"0000000399": "de"}})
+f._handle_tag("0000000301", dict(reader))
+check("arcade tag: the menu", (f.state, f.calls), ("GAME", ["game None"]))
+f._handle_tag("0000000303", dict(reader, id="r2"))
+check("again (old 'games' name): off", (f.state, f.calls[-1]), ("IDLE", "leave"))
+st = json.loads((tmp / "player_state.json").read_text())
+check("state published", (st["arcade"], st["power"]), ("off", "on"))
+f._handle_tag("0000000301", dict(reader, id="r3"))
+f._handle_tag("0000000399", dict(reader))
+check("a visitor's tag ends the arcade", (f.state, f.chosen), ("IDLE", ["de"]))
+
+f.state, f.calls, f.chosen = "PLAYING", [], []
+f._handle_tag("0000000302", dict(reader))
+check("power off: video stopped, screen off in hardware", (f.power_on, f.calls), (False, ["stop video", "sleep", "hw off"]))
+check("power kept in config.json", json.loads(kp.CONFIG_PATH.read_text())["power_on"], False)
+check("state says off", json.loads((tmp / "player_state.json").read_text())["power"], "off")
+f._handle_tag("0000000399", dict(reader))
+check("off: a visitor's tag does nothing", (f.chosen, f.state), ([], "SLEEP"))
+f._handle_tag("0000000301", dict(reader, id="r4"))
+check("off: no arcade", f.state, "SLEEP")
+n = len(shown)
+f.do_action("themes:toggle", "control")
+check("off: themes still switch, silently", (f.cfg["themes_enabled"], len(shown)), (False, n))
+f.calls = []
+f.do_action("power:toggle", "control")
+check("power on (control port): woken, idle, said", (f.power_on, f.calls, shown[-1]), (True, ["wake", "idle"], "Scherm aan"))
+f.calls = []
+f.do_action("power:on", "control")
+check("power on twice: nothing more", f.calls, [])
+check("unknown on the control port: False", f.do_action("reboot:now", "control"), False)
+
+g = screen({"admin_tags": {"0000000302": "power:off"}}, hw=False)
+g._handle_tag("0000000302", dict(reader))
+check("blank_mode without hardware: black", g.calls, ["sleep", "black"])
+
+# the registry may not switch a screen off (EM tags clone): only a player's own admin_tags may
+h = screen({})
+h._handle_tag("0000000400", dict(reader, _registry={"lang": "", "fallback": "", "action": "power:off"}))
+check("registry power: refused", (h.power_on, h.calls), (True, []))
+h._handle_tag("0000000401", dict(reader, _registry={"lang": "", "fallback": "", "action": "arcade:on"}))
+check("registry arcade: fine", h.state, "GAME")
+
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)

@@ -1,14 +1,17 @@
 """Game mode: the screen as a small arcade (games/*.lua, drawn by mpv), switched on by a staff tag.
 
 The player stays in charge; a game only draws and reads the two buttons:
+  open_menu()   the arcade menu (games/menu.lua): right = the next game, left = start it
   start(name)   load games/<name>.lua into the running mpv (load-script) and pause the backdrop
   button(side, down)  the GPIO buttons as keydown / keyup LEFT / RIGHT
   stop()        script-message game-stop: the game removes its drawing and ends itself
-  message(args) what a game sends (script-message game-...): results are logged (later: a server)
-  tick(now)     False when nobody has pressed a button for timeout_s (back to the player's loop)
+  message(args) what a script sends (script-message game-...): game-pick <name> from the menu
+                starts that game ("" = leave the arcade); results are logged (later: a server)
+  tick(now)     False = leave the arcade: nobody pressed a button for timeout_s, the menu's
+                STOPPEN, or both buttons held 3 s in the menu (in a game: back to the menu)
 
-Config: games_dir ("./games"), games (the order an admin "games" tag cycles through),
-games_timeout_s (120), games_keys ({"subtitle": "LEFT", "play": "RIGHT"}: which button is which).
+Config: games_dir ("./games"), games (the menu's games, in order), games_timeout_s (90),
+games_keys ({"subtitle": "LEFT", "play": "RIGHT"}: which button is which).
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+MENU = "menu"                     # games/menu.lua: the arcade's own menu, not a game in the list
 DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
 
 
@@ -30,13 +34,15 @@ class GameMode:
         self.last_press = 0.0
         self.down: dict[str, bool] = {}
         self.both_since: Optional[float] = None
+        self.last_game: Optional[str] = None     # the menu opens on the game played last
+        self.leave = False                       # the menu's STOPPEN: tick() says leave
         self.configure(cfg)
 
     def configure(self, cfg: dict[str, Any]) -> None:
         d = Path(str(cfg.get("games_dir") or "games")).expanduser()
         self.dir = d if d.is_absolute() else self.base / d
         self.games = [str(g) for g in (cfg.get("games") or DEFAULT_GAMES)]
-        self.timeout_s = float(cfg.get("games_timeout_s", 120.0))
+        self.timeout_s = float(cfg.get("games_timeout_s", 90.0))
         keys = cfg.get("games_keys") or {}
         self.keys = {"subtitle": str(keys.get("subtitle", "LEFT")), "play": str(keys.get("play", "RIGHT"))}
 
@@ -57,6 +63,21 @@ class GameMode:
         i = games.index(self.name) + 1
         return games[i] if i < len(games) else None
 
+    @property
+    def in_menu(self) -> bool:
+        return self.name == MENU
+
+    def open_menu(self) -> bool:
+        """The arcade menu. It gets its games as script-opts (set before the script loads, so it
+        can't miss them; "+": mpv splits script-opts on commas): arcade-games=a+b+c and arcade-pick=<the game to highlight first>."""
+        games = self.available()
+        try:
+            self.ipc.command("change-list", "script-opts", "append", "arcade-games=" + "+".join(games))
+            self.ipc.command("change-list", "script-opts", "append", "arcade-pick=" + (self.last_game or ""))
+        except Exception as ex:
+            self.log(f"GAME menu options not set: {ex!r}")
+        return self.start(MENU)
+
     def start(self, name: str) -> bool:
         path = self.dir / f"{name}.lua"
         if not path.is_file():
@@ -71,6 +92,9 @@ class GameMode:
             self.log(f"GAME {name} not started: {ex!r}")
             return False
         self.name = name
+        if name != MENU:
+            self.last_game = name
+        self.leave = False
         self.last_press = time.time()
         self.down = {}
         self.both_since = None
@@ -90,6 +114,7 @@ class GameMode:
             self.log(f"GAME stop not sent: {ex!r}")
         self.log(f"GAME {self.name} stopped")
         self.name = None
+        self.leave = False
 
     def _key(self, cmd: str, side: str) -> None:
         try:
@@ -119,17 +144,29 @@ class GameMode:
                 data = json.loads(str(args[1]))
             except ValueError:
                 data = args[1]
+        if kind == "game-pick":                  # the menu: a game, or "" = leave the arcade
+            pick = str(data or "").strip()
+            if pick and pick in self.available():
+                self.start(pick)
+            else:
+                self.log(f"GAME menu: {'leave' if not pick else 'no game ' + repr(pick)}")
+                self.leave = True
+            return True
         self.log(f"GAME {self.name}: {kind} {data}")
         return True
 
     def tick(self, now: Optional[float] = None) -> bool:
-        """False: time to leave game mode (nobody played for timeout_s, or both buttons held 3 s)."""
-        if not self.active:
+        """False: time to leave game mode (nobody played for timeout_s, the menu's STOPPEN, or both
+        buttons held 3 s in the menu; held 3 s in a game goes back to the menu)."""
+        if not self.active or self.leave:
             return False
         now = time.time() if now is None else now
         if self.both_since is not None and now - self.both_since >= 3.0:
-            self.log("GAME both buttons held: leaving")
-            return False
+            if self.in_menu:
+                self.log("GAME both buttons held in the menu: leaving")
+                return False
+            self.log(f"GAME {self.name}: both buttons held, back to the menu")
+            return self.open_menu()
         if now - self.last_press >= self.timeout_s:
             self.log(f"GAME {self.name}: nobody played for {self.timeout_s:.0f} s, leaving")
             return False

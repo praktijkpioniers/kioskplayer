@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # Game mode against a real mpv (no display needed; needs mpv, e.g. on borg):
 #     python3 tools/e2e_games.py <repo dir> <empty temp dir>
-# An admin tag starts a game (games/*.lua loaded into the running mpv), the next read the next
-# game, after the last back to normal; buttons become keydown/keyup; a visitor's tag, the
-# time-out and both buttons held 3 s all end it; game messages reach the player.
+# An admin arcade tag opens the arcade menu (games/menu.lua in the running mpv): right = next,
+# left = start; the tag again, STOPPEN, a visitor's tag, the time-out and both buttons held 3 s
+# (a game: to the menu; the menu: out) end it; buttons become keydown/keyup; game messages reach
+# the player.
 import os, queue, subprocess, sys, time
 from pathlib import Path
 repo, S = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
@@ -61,24 +62,35 @@ def pump(s=0.6):
 def started():
     return [l.split("game-started ")[1] for l in logs if "game-started" in l]
 
+def press(side, wait=0.6):
+    app.games.button(side, True); time.sleep(0.1); app.games.button(side, False); pump(wait)
+RIGHT, LEFT = "play", "subtitle"                  # games_keys: the play button is RIGHT (next), subtitle LEFT (start)
+
 app._handle_tag("0000000201", dict(reader))
 pump(1.0)
-expect("admin 'games' tag: game mode", (app.state, app.games.name), ("GAME", "breakout"))
+expect("admin arcade tag: the menu", (app.state, app.games.name), ("GAME", "menu"))
 expect("themes hidden", Themes.mode, "hidden")
 expect("backdrop paused", ipc.get_property("pause"), True)
-expect("the game runs (it said so)", started(), ["{'game': 'breakout'}"])
-
-app.games.button("play", True); time.sleep(0.2); app.games.button("play", False)
+expect("the menu runs (it said so)", started(), ["{'game': 'menu'}"])
+press(RIGHT, 0.2); press(LEFT, 1.2)
+expect("right = next, left = start: the second game", app.games.name, "snake")
+expect("the menu ended itself", "[menu] menu stopped" in (S / "mpv.log").read_text(), True)
 expect("a button press counts as play (no time-out)", app.games.tick(time.time()), True)
 
-app._handle_tag("0000000201", dict(reader)); pump(1.0)
-expect("again: the next game", app.games.name, "snake")
-expect("breakout ended itself", "[breakout] breakout stopped" in (S / "mpv.log").read_text(), True)
-app._handle_tag("0000000201", dict(reader)); pump(1.0)
-expect("again: the third", app.games.name, "invasie")
-app._handle_tag("0000000201", dict(reader)); pump(0.5)
-expect("after the last: back to normal", (app.state, app.games.name), ("IDLE", None))
+app.games.button("play", True); app.games.button("subtitle", True); pump(3.3)
+app.games.button("play", False); app.games.button("subtitle", False); pump(1.0)
+expect("both buttons held 3 s in a game: back to the menu", app.games.name, "menu")
+press(LEFT, 1.2)
+expect("the menu opened on the game played last", app.games.name, "snake")
+
+app._handle_tag("0000000201", dict(reader, id="r2")); pump(0.5)
+expect("the tag again: back to normal", (app.state, app.games.name), ("IDLE", None))
 expect("backdrop no longer paused", ipc.get_property("pause"), False)
+
+app._handle_tag("0000000201", dict(reader, id="r3")); pump(1.0)
+for _ in range(2): press(RIGHT, 0.2)            # it opens on snake (played last): 2 more = STOPPEN
+press(LEFT, 1.0)
+expect("STOPPEN (the last line): back to normal", app.state, "IDLE")
 
 app._handle_tag("0000000202", dict(reader)); pump(1.0)
 expect("game:invasie tag", (app.state, app.games.name), ("GAME", "invasie"))
@@ -87,14 +99,14 @@ expect("a game's result reaches the player", any("game-result {'game': 'invasie'
 app._handle_tag("0000000301", dict(reader)); pump(0.5)
 expect("a visitor's tag ends the game, then picks its language", (app.state, chosen), ("IDLE", ["de"]))
 
-app._handle_tag("0000000201", dict(reader)); pump(1.0)
+app._handle_tag("0000000201", dict(reader, id="r4")); pump(1.0)
 app.games.button("play", True); app.games.button("subtitle", True)
 pump(3.3)
-expect("both buttons held 3 s: back to normal", app.state, "IDLE")
+expect("both buttons held 3 s in the menu: back to normal", app.state, "IDLE")
 ups = [l for l in (S / "mpv.log").read_text().splitlines() if "Run command: keyup" in l]
 expect("held keys released in mpv (keyup LEFT and RIGHT)", sorted(l.split('"')[1] for l in ups[-2:]), ["LEFT", "RIGHT"])
 
-app._handle_tag("0000000201", dict(reader)); pump(1.0)
+app._handle_tag("0000000201", dict(reader, id="r5")); pump(1.0)
 expect("started again", app.state, "GAME")
 pump(3.2)
 expect("nobody plays for games_timeout_s: back to normal", app.state, "IDLE")
