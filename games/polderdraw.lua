@@ -92,4 +92,39 @@ function D.horizon_path()
 end
 
 
+-- a polygon cut to the screen's sides (x within -CUT..W+CUT; Sutherland-Hodgman on two vertical
+-- lines): exact on screen. Near the camera the dike's slopes and the water reach thousands of px
+-- sideways, and libass pays for every px of a shape, on screen or not.
+local CUT = 40
+local function clipx(pts, side)
+    local out, n = {}, #pts
+    local bound = side > 0 and W + CUT or -CUT
+    local function inside(p) return side > 0 and p[1] <= bound or side < 0 and p[1] >= bound end
+    for k = 1, n do
+        local a, b = pts[k], pts[k % n + 1]
+        local ia, ib = inside(a), inside(b)
+        if ia then out[#out + 1] = a end
+        if ia ~= ib then
+            local f = (bound - a[1]) / (b[1] - a[1])
+            out[#out + 1] = { bound, a[2] + (b[2] - a[2]) * f }
+        end
+    end
+    return out
+end
+function D.poly(b, pts)
+    pts = clipx(clipx(pts, 1), -1)
+    if #pts < 3 then return end
+    local q = { fmt("m %d %d", pts[1][1], pts[1][2]) }
+    for k = 2, #pts do q[#q + 1] = fmt(" l %d %d", pts[k][1], pts[k][2]) end
+    q[#q + 1] = " "
+    b[#b + 1] = table.concat(q)
+end
+local LO, HI = -CUT, W + CUT
+function D.quad4(b, x1, y1, x2, y2, x3, y3, x4, y4)       -- the common case needs no tables
+    if x1 >= LO and x1 <= HI and x2 >= LO and x2 <= HI and x3 >= LO and x3 <= HI and x4 >= LO and x4 <= HI then
+        b[#b + 1] = fmt("m %d %d l %d %d %d %d %d %d ", x1, y1, x2, y2, x3, y3, x4, y4)
+    elseif not ((x1 < LO and x2 < LO and x3 < LO and x4 < LO) or (x1 > HI and x2 > HI and x3 > HI and x4 > HI)) then
+        D.poly(b, { { x1, y1 }, { x2, y2 }, { x3, y3 }, { x4, y4 } })
+    end
+end
 return D

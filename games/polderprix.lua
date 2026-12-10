@@ -44,23 +44,34 @@ end
 -- "fort" = a fort in the water on the left, "dorp" = houses
 road(25, 50, 25, 0, 0, "polder")
 road(25, 50, 25, 2, 0, "polder")
-road(25, 25, 25, 0, 6, "dijk")                     -- up onto the dike
-road(25, 75, 25, -2.5, 6, "dijk")
-road(25, 60, 25, 0, 6, "fort")
-road(25, 50, 25, 3, 6, "dijk")
-road(20, 20, 20, -3, 6, "dijk")
+road(25, 25, 25, 0, 14, "dijk")                    -- up onto the dike
+road(25, 75, 25, -2.5, 14, "dijk")
+road(25, 60, 25, 0, 14, "fort")
+road(25, 50, 25, 3, 14, "dijk")
+road(20, 20, 20, -3, 14, "dijk")
 road(25, 25, 25, 0, 0, "polder")                    -- down into the polder
 road(25, 50, 25, 0, 0, "dorp")
 road(20, 30, 20, -4, 0, "dorp")
 road(25, 40, 25, 2, 3, "polder")                    -- over a bridge
 road(25, 40, 25, 0, 0, "polder")
-road(25, 50, 25, -1.5, 5, "dijk")
-road(25, 60, 25, 0, 5, "fort")
-road(20, 20, 20, 3.5, 5, "dijk")
+road(25, 50, 25, -1.5, 13, "dijk")
+road(25, 60, 25, 0, 13, "fort")
+road(20, 20, 20, 3.5, 13, "dijk")
 road(25, 50, 25, 0, 0, "polder")
 road(25, 100, 25, 0, 0, "polder")                   -- the finish straight
 local N = #segs
 local TRACK = N * SEG
+-- on a dike the road is narrower (rw: its width, 1 = the polder road), eased over ~20 segments
+local DIKE_RW, SLOPE = 0.65, 1.3                  -- slope: across per up (1 : 1.3)
+do
+    local raw = {}
+    for i, sg in ipairs(segs) do raw[i] = (sg.kind == "dijk" or sg.kind == "fort") and DIKE_RW or 1 end
+    for i, sg in ipairs(segs) do
+        local sum = 0
+        for k = -10, 10 do sum = sum + raw[(i - 1 + k) % N + 1] end
+        sg.rw = sum / 21
+    end
+end
 local CHECKPOINTS = { [5] = true, [floor(N / 2)] = true }
 
 local P = require "polderdraw"
@@ -75,7 +86,7 @@ for i, s in ipairs(segs) do
     if i % 10 == 0 then s.sprites[#s.sprites + 1] = { k = "hm", x = 1.25 } end           -- hectometre posts
     if s.kind == "dijk" or s.kind == "fort" then
         if i % 3 == 0 then s.sprites[#s.sprites + 1] = { k = "riet", x = -1.6 - r() * 0.6 } end
-        if r() < 0.12 then s.sprites[#s.sprites + 1] = { k = "schaap", x = 1.3 + r() * 0.5 } end
+        if r() < 0.12 then s.sprites[#s.sprites + 1] = { k = "schaap", x = 1.0 + r() * 0.9 } end
         if i % 9 == 0 then s.sprites[#s.sprites + 1] = { k = "wilg", x = 2.2 + r() * 1.5 } end
         if s.kind == "fort" and i % 60 == 30 then s.sprites[#s.sprites + 1] = { k = "fort", x = -4.5 } end
         if i % 45 == 0 then s.sprites[#s.sprites + 1] = { k = "molen", x = 5 + r() * 2 } end
@@ -147,7 +158,7 @@ local function seg_at(z) return segs[floor(z / SEG) % N + 1] end
 local function robot_dir()
     -- aim for the middle of the free side, lean into the curve, dodge what is close ahead
     local s = seg_at(G.pos + PLAYER_Z)
-    local target = -s.curve * 0.08
+    local target = -s.curve * 0.08 - (G.gust or 0) * 0.3
     for _, c in ipairs(G.traffic) do
         local d = (c.z - G.pos - PLAYER_Z) % TRACK
         if d < SEG * 25 and abs(c.x - target) < (c.w + CAR_W) * 0.7 then
@@ -173,11 +184,18 @@ local function update(dt)
     G.steer = G.steer + (dir - G.steer) * min(1, dt * 10)
     local s = seg_at(G.pos + PLAYER_Z)
     local speed = G.v / MAXV
-    -- steering, and the curve pushing the car out
-    G.x = G.x + dir * dt * 2.2 * max(0.35, speed) - dt * speed * s.curve * CENTRIFUGAL
+    -- steering, the curve pushing the car out, and on a dike the wind (gusts from the left)
+    local gust = 0
+    if s.kind == "dijk" or s.kind == "fort" then
+        gust = (0.5 + 0.5 * sin(t * 0.7)) * max(0, sin(t * 1.9 + 1)) * 0.5
+        if gust > 0.3 and not G.gusting and G.state == "race" and not G.auto then message("WINDVLAAG!", 1.2) end
+        G.gusting = gust > 0.3
+    end
+    G.gust = gust
+    G.x = G.x + dir * dt * 2.2 * max(0.35, speed) - dt * speed * s.curve * CENTRIFUGAL + dt * speed * gust
     G.x = max(-2.4, min(2.4, G.x))
-    -- speed: up by itself, down off the road, nothing in the last seconds of a lost race
-    local off = abs(G.x) > 1
+    -- speed: up by itself, down off the road (narrower on a dike), nothing in the last seconds of a lost race
+    local off = abs(G.x) > s.rw
     if G.brake then
         G.v = G.v - DECEL * 1.2 * dt
     elseif G.state == "race" then
@@ -221,7 +239,7 @@ local function update(dt)
         c.z = (c.z + c.v * dt) % TRACK
         local d = (c.z - G.pos - PLAYER_Z) % TRACK
         if d > TRACK / 2 then d = d - TRACK end
-        if d > -SEG * 0.6 and d < SEG * 0.4 and abs(c.x - G.x) < (c.w + CAR_W) / 2 and G.v > c.v then
+        if d > -SEG * 0.6 and d < SEG * 0.4 and abs(c.x - G.x) * seg_at(c.z).rw < (c.w + CAR_W) / 2 and G.v > c.v then
             G.v = c.v * 0.6
             G.pos = (c.z - PLAYER_Z - SEG * 0.7) % TRACK
             G.shake = 14
@@ -247,8 +265,9 @@ local function quad(b, x1, y1, w1, x2, y2, w2)
     b[#b + 1] = fmt("m %d %d l %d %d %d %d %d %d ", x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2)
 end
 local function band(b, y1, y2) b[#b + 1] = fmt("m 0 %d l %d %d %d %d 0 %d ", y2, W, y2, W, y1, y1) end
+local quad4 = P.quad4
 local function lquad(b, xa1, xb1, y1, xa2, xb2, y2)          -- between two edges, from a to b
-    b[#b + 1] = fmt("m %d %d l %d %d %d %d %d %d ", xa1, y1, xb1, y1, xb2, y2, xa2, y2)
+    quad4(b, xa1, y1, xb1, y1, xb2, y2, xa2, y2)
 end
 
 -- measuring (script-message polderprix-skip <part>): leave one layer out
@@ -275,10 +294,10 @@ local function draw(out)
     local ps = seg_at(G.pos + PLAYER_Z)
     local ppct = ((G.pos + PLAYER_Z) % SEG) / SEG
     local py = ps.y1 + (ps.y2 - ps.y1) * ppct
-    local camY, camX = py + CAMH, G.x * ROADW
+    local camY, camX = py + CAMH, G.x * ROADW * ps.rw
     local maxy = H
     local x, dx = 0, -(base.curve * pct)
-    local B = { gl = {}, gd = {}, wl = {}, wd = {}, sl = {}, kr = {}, kw = {}, rl = {}, rd = {}, ln = {} }
+    local B = { gl = {}, gd = {}, wl = {}, wd = {}, sl = {}, dl = {}, dd = {}, el = {}, ed = {}, toe = {}, kr = {}, kw = {}, rl = {}, rd = {}, ln = {} }
     local vis = {}
     for n = 0, DRAW - 1 do
         local s = segs[(base.i + n) % N + 1]
@@ -293,25 +312,59 @@ local function draw(out)
             local X2 = W / 2 + s2 * (x + dx - camX) * W / 2 + shx
             local Y2 = H / 2 - s2 * (s.y2 - camY) * H / 2
             local W2 = s2 * ROADW * W / 2
-            s.clip, s.sx, s.sy, s.sc = maxy, X1, Y1, s1
+            -- the land lies at height 0 (the polder); where the road is higher, it rides a dike:
+            -- grass slopes from its edges down to the land (1 : SLOPE), seen from above (2.5D)
+            local nx = segs[(s.i + 1) % N + 1]
+            local R1, R2 = W1 * s.rw, W2 * nx.rw
+            local L1 = H / 2 + s1 * camY * H / 2
+            local L2 = H / 2 + s2 * camY * H / 2
+            local T1 = R1 * 1.12 + s1 * max(0, s.y1) * SLOPE * W / 2      -- the toe of the slope
+            local T2 = R2 * 1.12 + s2 * max(0, s.y2) * SLOPE * W / 2
+            s.clip, s.sx, s.sy, s.sc, s.ly, s.edge, s.toe = maxy, X1, Y1, s1, L1, R1 * 1.12, T1
             vis[#vis + 1] = s
+            local even = floor(s.i / 3) % 2 == 0
+            local function cy(y) return y < maxy and y or maxy end
+            -- the land: flat, so nothing on it hides it except the dikes drawn over it later; not
+            -- cut at the road's crest (from a dike you look down past it). Near rows end at the screen.
+            if L2 < H then
+                local l1 = L1 < H + 2 and L1 or H + 2
+                local f = (l1 - L2) / max(1, L1 - L2)                -- where the cut row lies, near to far
+                local xa, ta, wa = X2 + (X1 - X2) * f, T2 + (T1 - T2) * f, W2 + (W1 - W2) * f
+                band(even and B.gl or B.gd, l1, L2)
+                if s.kind == "dijk" or s.kind == "fort" then   -- the inundation, down at the land
+                    lquad(even and B.wl or B.wd, -10, xa - ta - wa * 0.15, l1, -10, X2 - T2 - W2 * 0.15, L2)
+                else
+                    lquad(B.sl, xa - ta - wa * 1.4, xa - ta - wa * 1.2, l1, X2 - T2 - W2 * 1.4, X2 - T2 - W2 * 1.2, L2)
+                end
+                lquad(B.sl, xa + ta + wa * 1.2, xa + ta + wa * 1.4, l1, X2 + T2 + W2 * 1.2, X2 + T2 + W2 * 1.4, L2)
+            end
+            if (s.y1 > 1 or s.y2 > 1) and Y2 < maxy then     -- the dike's slopes: the sunny side lighter
+                local function slope(bk, e1, t1, e2, t2)
+                    local ly1, lt1 = L1, t1
+                    if L1 > H + 2 then                         -- the toe line cut at the screen's bottom
+                        local f = (H + 2 - L2) / max(1, L1 - L2)
+                        ly1, lt1 = H + 2, t2 + (t1 - t2) * f
+                    end
+                    quad4(bk, e1, cy(Y1), lt1, cy(ly1), t2, cy(L2), e2, cy(Y2))
+                end
+                -- (own buckets: shapes that overlap inside ONE event cancel each other out - holes)
+                slope(even and B.dd or B.dl, X1 - R1 * 1.12, X1 - T1, X2 - R2 * 1.12, X2 - T2)
+                slope(even and B.ed or B.el, X1 + R1 * 1.12, X1 + T1, X2 + R2 * 1.12, X2 + T2)
+                if L1 < H + 2 then                            -- a ditch along the foot of the dike
+                    local d1, d2 = W1 * 0.12, W2 * 0.12
+                    lquad(B.toe, X1 + T1, X1 + T1 + d1, L1, X2 + T2, X2 + T2 + d2, L2)
+                    lquad(B.toe, X1 - T1 - d1, X1 - T1, L1, X2 - T2 - d2, X2 - T2, L2)
+                end
+            end
             if Y2 < Y1 and Y2 < maxy then
                 if Y1 > maxy then                       -- partly behind the hill in front: cut it there
                     local f = (maxy - Y2) / (Y1 - Y2)
-                    X1, W1, Y1 = X2 + (X1 - X2) * f, W2 + (W1 - W2) * f, maxy
+                    X1, W1, Y1, R1 = X2 + (X1 - X2) * f, W2 + (W1 - W2) * f, maxy, R2 + (R1 - R2) * f
                 end
-                local even = floor(s.i / 3) % 2 == 0
-                band(even and B.gl or B.gd, Y1, Y2)
-                if s.kind == "dijk" or s.kind == "fort" then
-                    lquad(even and B.wl or B.wd, -10, X1 - W1 * 1.9, Y1, -10, X2 - W2 * 1.9, Y2)
-                else
-                    lquad(B.sl, X1 - W1 * 2.75, X1 - W1 * 2.55, Y1, X2 - W2 * 2.75, X2 - W2 * 2.55, Y2)
-                end
-                lquad(B.sl, X1 + W1 * 2.55, X1 + W1 * 2.75, Y1, X2 + W2 * 2.55, X2 + W2 * 2.75, Y2)
-                quad(even and B.kr or B.kw, X1, Y1, W1 * 1.12, X2, Y2, W2 * 1.12)
-                quad(even and B.rl or B.rd, X1, Y1, W1, X2, Y2, W2)
+                quad(even and B.kr or B.kw, X1, Y1, R1 * 1.12, X2, Y2, R2 * 1.12)
+                quad(even and B.rl or B.rd, X1, Y1, R1, X2, Y2, R2)
                 if even then quad(B.ln, X1, Y1, W1 * 0.025, X2, Y2, W2 * 0.025) end
-                if CHECKPOINTS[s.i] then quad(B.ln, X1, Y1, W1, X2, Y2, W2) end
+                if CHECKPOINTS[s.i] then quad(B.ln, X1, Y1, R1, X2, Y2, R2) end
                 maxy = Y1 < maxy and Y1 or maxy
                 if Y2 < maxy then maxy = Y2 end
             end
@@ -319,6 +372,7 @@ local function draw(out)
         x, dx = x + dx, dx + s.curve
     end
     local order = { { "6FAF3C", B.gl }, { "64A034", B.gd }, { "4A86B8", B.wl }, { "4580B0", B.wd }, { "3D6E9A", B.sl },
+                    { "3F7A26", B.dl }, { "467F2A", B.dd }, { "9ACD5A", B.el }, { "8FC452", B.ed }, { "2E5E8A", B.toe },
                     { "C83C32", B.kr }, { "E8E8E8", B.kw }, { "707070", B.rl }, { "6A6A6A", B.rd }, { "F4F4F4", B.ln } }
     for k, o in ipairs(order) do
         if #o[2] > 0 and not SKIP["road"] and not (SKIP["grass"] and k <= 2) then out[#out + 1] = A.shape(o[1], table.concat(o[2])) end
@@ -340,10 +394,19 @@ local function draw(out)
         for _, sp in ipairs(s.sprites) do
             local def = SPR[sp.k]
             local parts, w = def and def.parts or molen, def and def.w or MOLEN_W
-            sprite(scenery, parts, s.sx + sp.x * half, s.sy, s.sc * w * W / 2, s.clip)
+            local x, gy, clip = sp.x * half, s.sy, s.clip
+            if abs(sp.x) < 1.3 then                         -- by the road: at its edge
+                x = (sp.x > 0 and 1 or -1) * (s.edge + (abs(sp.x) - 1.12) * half)
+            elseif abs(x) < s.toe then                      -- on the slope, partway down
+                gy = s.sy + (s.ly - s.sy) * max(0, abs(x) - s.edge) / max(1, s.toe - s.edge)
+            else
+                gy = s.ly                                   -- down on the land
+                if py > SEG then clip = H end               -- (from a dike you see it all)
+            end
+            sprite(scenery, parts, s.sx + x, gy, s.sc * w * W / 2, clip)
         end
         if CHECKPOINTS[s.i] then
-            local px = half * 2.3
+            local px = half * 2.3 * s.rw
             sprite(scenery, { { "333333", { rect(-0.5, 0, 0.015, 0.42), rect(0.485, 0, 0.015, 0.42) } },
                           { "F2C230", { rect(-0.5, 0.32, 1, 0.1) } } }, s.sx, s.sy, px, s.clip)
             if px > 200 then
@@ -352,7 +415,7 @@ local function draw(out)
             end
         end
         for _, c in ipairs(cars_in[s.i] or {}) do
-            local cx = s.sx + c.x * half
+            local cx = s.sx + c.x * half * s.rw
             sprite(traffic, car_parts(c.kind, c.col), cx, s.sy, s.sc * c.w * ROADW * W / 2, s.clip)
         end
     end

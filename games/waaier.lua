@@ -4,7 +4,7 @@
 -- Your teammates ride upwind of you; the power, and so your energy, is yours.
 -- Wind is everything: the air you meet is the wind plus your own speed (the apparent wind), and
 -- shelter lies downwind behind another rider - straight behind in a headwind, diagonally behind
--- in a crosswind. The road is only 8 m wide: in a crosswind the echelon (de waaier) fills it and
+-- in a crosswind. The stage runs over a dike: up in the wind, and the road is only 5 m wide: in a crosswind the echelon (de waaier) fills it and
 -- whoever doesn't fit rides in the gutter without shelter and gets dropped.
 -- Energy: above FTP you burn your reserve (W'), below it you get it back slowly. Empty = no more
 -- than 95% FTP. The other teams ride for themselves, take turns, attack in crosswinds, sprint.
@@ -15,13 +15,13 @@ local A = require "arcade"
 local W, H = A.W, A.H
 local fmt, floor, abs, min, max, sqrt, cos, sin, rad = string.format, math.floor, math.abs, math.min, math.max, math.sqrt, math.cos, math.sin, math.rad
 local RHO, CDA, MASS, CRR = 1.2, 0.30, 75, 0.004 * 75 * 9.81
-local ROAD = 8                                    -- m wide
-local SX, SY, TOP = 26, 56, 360                   -- px per m along / across, the road's top edge
+local ROAD = 5                                    -- m wide: a dike road (the echelon fits 6 or 7)
 local HOLD_S = 0.35                               -- s: shorter = move over, longer = power
 local WPRIME = 18000                              -- J above FTP
 
 -- the stage: sections {length m, wind from (degrees, 0 = straight ahead, 90 = from the left), m/s}
-local COURSE = { { 500, 10, 6 }, { 700, 80, 9 }, { 400, 170, 6 }, { 600, -75, 9 }, { 300, 20, 7 }, { 500, 60, 8 } }
+-- (on the dike: a quarter more wind than down in the polder)
+local COURSE = { { 500, 10, 7.5 }, { 700, 80, 11 }, { 400, 170, 7.5 }, { 600, -75, 11 }, { 300, 20, 9 }, { 500, 60, 10 } }
 local FINISH = 0
 for _, c in ipairs(COURSE) do FINISH = FINISH + c[1] end
 local function wind_at(x)
@@ -46,7 +46,7 @@ local function new_race(auto)
     for t, team in ipairs(TEAMS) do
         for k = 1, 5 do
             R[#R + 1] = { team = t, col = team[2], x = -((#R) % 7) * 1.6 - math.random() * 0.6,
-                          y = 1 + ((#R * 1.7) % 6), v = 11, P = 230, ftp = 290 + math.random(0, 30),
+                          y = 0.6 + ((#R * 1.7) % (ROAD - 1.2)), v = 11, P = 230, ftp = 290 + math.random(0, 30),
                           e = WPRIME, pull = 0, me = (t == 1 and k == 1), aggressive = (t == 3 or t == 2) }
         end
     end
@@ -213,10 +213,14 @@ end
 -- the ROAD turns between the sections (that is why the wind changes), so the road bends there and
 -- the horizon slides with your heading.
 local P = require "polderdraw"
+local quad4 = P.quad4
 local rect, SPR, new_buckets, sprite, flush = P.rect, P.SPR, P.new_buckets, P.sprite, P.flush
 local F, HOR, CAMH, CAMBACK = 1200, 330, 5, 11
 local SEG, VIEW, TRANS = 4, 420, 80                -- m per road segment, m drawn ahead, m a bend takes
 local RIDER_W = 0.55                               -- m: a rider from behind
+local DIKEH, SLOPE = 5, 1.3                        -- m the road lies above the polder; slope 1 : 1.3
+local EDGE = ROAD / 2 + 0.4                        -- the crest's edge; the slope's toe:
+local TOE = EDGE + DIKEH * SLOPE
 local WINDFROM = 250                               -- the true wind (degrees); the road's heading follows
 
 -- each section's heading: the wind comes from `phi` relative to the road
@@ -263,9 +267,10 @@ local SCEN = {}
 math.randomseed(11)
 for s = 0, FINISH + VIEW, SEG do
     local r = math.random
-    if s % 24 == 0 then SCEN[#SCEN + 1] = { s = s, k = "populier", x = 10.5, w = 2.2 } end
-    if s % 24 == 12 and floor(s / 600) % 2 == 0 then SCEN[#SCEN + 1] = { s = s, k = "populier", x = -10.5, w = 2.2 } end
-    if s % 40 == 0 then SCEN[#SCEN + 1] = { s = s, k = "hm", x = 5.2, w = 0.15 } end
+    if s % 24 == 0 then SCEN[#SCEN + 1] = { s = s, k = "populier", x = TOE + 3, w = 2.2 } end
+    if s % 24 == 12 and floor(s / 600) % 2 == 0 then SCEN[#SCEN + 1] = { s = s, k = "populier", x = -TOE - 3, w = 2.2 } end
+    if s % 40 == 0 then SCEN[#SCEN + 1] = { s = s, k = "hm", x = EDGE, w = 0.15 } end
+    if r() < 0.08 then SCEN[#SCEN + 1] = { s = s, k = "schaap", x = (r() < 0.5 and -1 or 1) * (EDGE + 1 + r() * (TOE - EDGE - 1.5)), w = 1.0 } end
     if r() < 0.06 then SCEN[#SCEN + 1] = { s = s, k = "koe", x = (r() < 0.5 and -1 or 1) * (14 + r() * 25), w = 1.6 } end
     if r() < 0.05 then SCEN[#SCEN + 1] = { s = s, k = "schaap", x = (r() < 0.5 and -1 or 1) * (13 + r() * 20), w = 1.0 } end
     if s % 240 == 120 then SCEN[#SCEN + 1] = { s = s, k = "molen", x = (r() < 0.5 and -1 or 1) * (40 + r() * 40), w = 7 } end
@@ -300,15 +305,18 @@ local function draw(out)
     out[#out + 1] = A.shape("6F8A7A", HORIZON, W - off, HOR - 58)
     out[#out + 1] = A.shape("6FAF3C", A.rect(0, HOR, W, H - HOR))
 
-    -- the road, segment by segment from the bottom of the screen to VIEW m ahead
+    -- the road on its dike, segment by segment from the bottom of the screen to VIEW m ahead: the
+    -- crest (road) at height 0, slopes down to the polder DIKEH m lower - the shady side darker
     local z0 = CAMH * F / (H + 20 - HOR)
     local cx, slope = 0, 0                       -- the road's centre (m, across) and its direction
     local zs, xs = { z0 }, { 0 }
-    local B = { gd = {}, wa = {}, rl = {}, rd = {}, ln = {}, fin = {} }
+    local B = { gd = {}, wa = {}, rl = {}, rd = {}, ln = {}, fin = {}, sl = {}, sd = {}, ll = {}, ld = {} }
     local z = z0
     local s = camz + z
+    local CL = CAMH + DIKEH                      -- the camera above the polder
     while z < VIEW do
-        local s2 = (floor(s / SEG) + 1) * SEG
+        local step = z < 100 and SEG or 12      -- far away a segment is a few px tall: 12 m (a stripe) will do
+        local s2 = (floor(s / step) + 1) * step
         local z2 = s2 - camz
         local k = kappa_at(s)
         local cx2 = cx + slope * (z2 - z) + k * (z2 - z) ^ 2 / 2
@@ -316,33 +324,58 @@ local function draw(out)
         local a1, a2 = F / z, F / z2
         local X1, X2 = W / 2 + (cx - G.camy) * a1, W / 2 + (cx2 - G.camy) * a2
         local Y1, Y2 = HOR + CAMH * a1, HOR + CAMH * a2
+        local L1, L2 = HOR + CL * a1, HOR + CL * a2
         local stripe = floor(s2 / 12) % 2 == 0
-        if stripe then B.gd[#B.gd + 1] = fmt("m 0 %d l %d %d %d %d 0 %d ", Y2, W, Y2, W, Y1, Y1) end
-        quad(B.wa, X1 - 8 * a1, X1 - 6.8 * a1, Y1, X2 - 8 * a2, X2 - 6.8 * a2, Y2)          -- the ditches
-        quad(B.wa, X1 + 6.8 * a1, X1 + 8 * a1, Y1, X2 + 6.8 * a2, X2 + 8 * a2, Y2)
-        quad(stripe and B.rl or B.rd, X1 - 4 * a1, X1 + 4 * a1, Y1, X2 - 4 * a2, X2 + 4 * a2, Y2)
-        quad(B.ln, X1 - 3.85 * a1, X1 - 3.7 * a1, Y1, X2 - 3.85 * a2, X2 - 3.7 * a2, Y2)    -- edge lines
-        quad(B.ln, X1 + 3.7 * a1, X1 + 3.85 * a1, Y1, X2 + 3.7 * a2, X2 + 3.85 * a2, Y2)
+        -- the polder (a near row below the screen is cut there, along the lines)
+        local f = L1 > H + 2 and (H + 2 - L2) / (L1 - L2) or 1
+        local l1, xl1, al1 = L2 + (L1 - L2) * f, X2 + (X1 - X2) * f, a2 + (a1 - a2) * f
+        if L2 < H + 2 then
+            if stripe then B.gd[#B.gd + 1] = fmt("m 0 %d l %d %d %d %d 0 %d ", L2, W, L2, W, l1, l1) end
+            for _, sd in ipairs({ -1, 1 }) do                          -- ditches along the foot
+                quad4(B.wa, xl1 + sd * TOE * al1, l1, xl1 + sd * (TOE + 1.2) * al1, l1,
+                      X2 + sd * (TOE + 1.2) * a2, L2, X2 + sd * TOE * a2, L2)
+                quad4(B.wa, xl1 + sd * (TOE + 14) * al1, l1, xl1 + sd * (TOE + 15) * al1, l1,
+                      X2 + sd * (TOE + 15) * a2, L2, X2 + sd * (TOE + 14) * a2, L2)
+            end
+        end
+        -- the slopes: crest edge to toe
+        quad4(stripe and B.sd or B.sl, X1 - EDGE * a1, Y1, xl1 - TOE * al1, l1, X2 - TOE * a2, L2, X2 - EDGE * a2, Y2)
+        quad4(stripe and B.ld or B.ll, X1 + EDGE * a1, Y1, xl1 + TOE * al1, l1, X2 + TOE * a2, L2, X2 + EDGE * a2, Y2)
+        -- the crest: grass verges, the road, its lines
+        quad4(stripe and B.rl or B.rd, X1 - ROAD / 2 * a1, Y1, X1 + ROAD / 2 * a1, Y1, X2 + ROAD / 2 * a2, Y2, X2 - ROAD / 2 * a2, Y2)
+        quad(B.ln, X1 - (ROAD / 2 - 0.1) * a1, X1 - (ROAD / 2 - 0.22) * a1, Y1, X2 - (ROAD / 2 - 0.1) * a2, X2 - (ROAD / 2 - 0.22) * a2, Y2)
+        quad(B.ln, X1 + (ROAD / 2 - 0.22) * a1, X1 + (ROAD / 2 - 0.1) * a1, Y1, X2 + (ROAD / 2 - 0.22) * a2, X2 + (ROAD / 2 - 0.1) * a2, Y2)
         if floor(s2 / SEG) % 3 == 0 then quad(B.ln, X1 - 0.06 * a1, X1 + 0.06 * a1, Y1, X2 - 0.06 * a2, X2 + 0.06 * a2, Y2) end
         if s < FINISH and s2 >= FINISH then
-            for q = 0, 15 do
-                local u = -4 + q * 0.5
-                if q % 2 == 0 then quad(B.fin, X2 + u * a2, X2 + (u + 0.5) * a2, Y2 + 0.5 * a2 * 0.4, X2 + u * a2, X2 + (u + 0.5) * a2, Y2) end
+            for q = 0, 9 do
+                local u = -ROAD / 2 + q * ROAD / 10
+                if q % 2 == 0 then quad(B.fin, X2 + u * a2, X2 + (u + ROAD / 10) * a2, Y2 + 0.2 * a2, X2 + u * a2, X2 + (u + ROAD / 10) * a2, Y2) end
             end
         end
         z, s, cx = z2, s2, cx2
         zs[#zs + 1], xs[#xs + 1] = z, cx
     end
-    for _, o in ipairs({ { "64A034", B.gd }, { "4A86B8", B.wa }, { "707070", B.rl }, { "6A6A6A", B.rd }, { "F4F4F4", B.ln }, { "101010", B.fin } }) do
+    -- (each colour its own bucket: shapes overlapping inside one event cancel out - holes)
+    for _, o in ipairs({ { "64A034", B.gd }, { "4A86B8", B.wa }, { "3F7A26", B.sl }, { "467F2A", B.sd },
+                         { "9ACD5A", B.ll }, { "8FC452", B.ld }, { "707070", B.rl }, { "6A6A6A", B.rd },
+                         { "F4F4F4", B.ln }, { "101010", B.fin } }) do
         if #o[2] > 0 and not SKIP.road then out[#out + 1] = A.shape(o[1], table.concat(o[2])) end
     end
     -- where the road's centre is at distance z (between the segment ends)
     local seg_n = #zs
     local function centre(zz)
         if zz <= z0 then return 0 end
-        local k = min(seg_n - 1, max(1, floor((zz + camz) / SEG) - floor((z0 + camz) / SEG) + 1))
-        local f = (zz - zs[k]) / max(0.01, zs[k + 1] - zs[k])
-        return xs[k] + (xs[k + 1] - xs[k]) * f
+        local lo, hi = 1, seg_n
+        if zz >= zs[hi] then return xs[hi] end
+        while hi - lo > 1 do                     -- zs rises: find zs[lo] <= zz < zs[hi]
+            local mid = floor((lo + hi) / 2)
+            if zs[mid] <= zz then lo = mid else hi = mid end
+        end
+        return xs[lo] + (xs[hi] - xs[lo]) * (zz - zs[lo]) / max(0.01, zs[hi] - zs[lo])
+    end
+    local function ground(lat)
+        local d = abs(lat)
+        return d <= EDGE and 0 or d >= TOE and -DIKEH or -(d - EDGE) / SLOPE
     end
     local function project(zz, lat, h)           -- lat: m across from the road's centre; h: m up
         local a = F / zz
@@ -355,8 +388,9 @@ local function draw(out)
     for i = #SCEN, 1, -1 do
         local sc = SCEN[i]
         local zz = sc.s - camz
-        if zz > 2 and zz < VIEW then
-            local sx, sy, a = project(zz, sc.x)
+        -- (nearer: its foot far below the screen and the sprite hundreds of px wide - expensive, unseen)
+        if zz > 6 and zz < VIEW then
+            local sx, sy, a = project(zz, sc.x, ground(sc.x))
             sprite(bk, SPR[sc.k] and SPR[sc.k].parts or molen, sx, sy, sc.w * a, H)
         end
     end
@@ -389,7 +423,8 @@ local function draw(out)
     for k = 1, 50 do
         local p = G.air[k]
         if not p or p.z - camz < 4 or p.z - camz > 90 or abs(p.y) > 30 then
-            p = { z = camz + 6 + math.random() * 84, y = (math.random() - 0.5) * 60, h = 0.4 + math.random() * 3 }
+            p = { z = camz + 6 + math.random() * 84, y = (math.random() - 0.5) * 60, h = 0 }
+            p.h = ground(p.y) + 0.4 + math.random() * 3
             G.air[k] = p
         end
         p.z, p.y = p.z + fx * dt, p.y + fy * dt
@@ -501,5 +536,15 @@ local function release(side, held_s)
     G.ty = max(0.4, min(ROAD - 0.4, G.ty + (side == "right" and 0.9 or -0.9)))   -- a short press: move over
 end
 
-A.run{ name = "waaier", update = update, draw = draw, press = press, release = release, backdrop = false,
+-- (measuring: the Lua side of draw alone, logged with the arcade's stats)
+local lua_ms, lua_t = 0, 0
+local function timed_draw(out)
+    local t0 = mp.get_time()
+    draw(out)
+    local t1 = mp.get_time()
+    lua_ms = max(lua_ms * 0.95, (t1 - t0) * 1000)
+    if t1 - lua_t > 5 then lua_t = t1; mp.msg.info(fmt("lua draw peak %.2f ms", lua_ms)) end
+end
+
+A.run{ name = "waaier", update = update, draw = timed_draw, press = press, release = release, backdrop = false,
        reset = function() new_race(true) end }
