@@ -89,7 +89,10 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   both = brake (both held 6 s, not 3, goes back to the menu: `HOLD_BACK_S` in gamemode.py).
   Time runs down, a checkpoint gives 22 s; tractors, cyclists, cars and a bus to pass.
   Road parts in one ASS event per colour (no overlap: each segment cut at the hill in front),
-  sprites scaled in Lua, far to near, clipped. borg: ~4 ms draw, 60 fps.
+  sprites scaled in Lua into colour buckets, cut off below the hill in Lua, and dropped when off
+  screen or so near they would be thousands of px (that one thing cost 60-850 ms a frame on a real
+  display; headless it hides). borg display: ~4 ms draw, 60 fps. `script-message polderprix-skip
+  sky|road|grass|sprites` leaves a layer out, to measure.
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button

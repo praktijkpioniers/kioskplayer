@@ -290,20 +290,31 @@ local function lquad(b, xa1, xb1, y1, xa2, xb2, y2)          -- between two edge
     b[#b + 1] = fmt("m %d %d l %d %d %d %d %d %d ", xa1, y1, xb1, y1, xb2, y2, xa2, y2)
 end
 
--- one sprite: parts drawn at screen (sx, sy), width px, clipped below clip_y
-local function sprite(out, parts, sx, sy, px, clip_y)
-    if px < 2 or sy - px * 4 > clip_y then return end
+-- one sprite: parts drawn at screen (sx, sy), width px, cut off below clip_y (the hill in front;
+-- points clamped, near enough for these shapes). Parts go into colour buckets `bk` (one ASS
+-- event per colour: libass redraws every event each frame, ~0.5 ms each on borg's display)
+local function new_buckets() return { order = {}, map = {} } end
+local function sprite(bk, parts, sx, sy, px, clip_y)
+    -- too small, behind the hill, off the screen, or so close it would be thousands of pixels big
+    if px < 2 or px > W or sy - px * 4 > clip_y or sx + px < 0 or sx - px > W then return end
     for _, part in ipairs(parts) do
-        local p = {}
+        local col = part[1]
+        local p = bk.map[col]
+        if not p then p = {}; bk.map[col] = p; bk.order[#bk.order + 1] = col end
         for _, poly in ipairs(part[2]) do
-            p[#p + 1] = fmt("m %d %d", sx + poly[1][1] * px, sy - poly[1][2] * px)
-            for k = 2, #poly do p[#p + 1] = fmt(" l %d %d", sx + poly[k][1] * px, sy - poly[k][2] * px) end
+            local y = sy - poly[1][2] * px
+            p[#p + 1] = fmt("m %d %d", sx + poly[1][1] * px, y < clip_y and y or clip_y)
+            for k = 2, #poly do
+                y = sy - poly[k][2] * px
+                p[#p + 1] = fmt(" l %d %d", sx + poly[k][1] * px, y < clip_y and y or clip_y)
+            end
             p[#p + 1] = " "
         end
-        out[#out + 1] = fmt("{\\an7\\pos(0,0)\\clip(0,0,%d,%d)\\bord0\\shad0\\1c&H%s&\\p1}%s{\\p0}", W, clip_y,
-            part[1]:sub(5, 6) .. part[1]:sub(3, 4) .. part[1]:sub(1, 2), table.concat(p))
         A.objects = A.objects + 1
     end
+end
+local function flush(out, bk)
+    for _, col in ipairs(bk.order) do out[#out + 1] = A.shape(col, table.concat(bk.map[col])) end
 end
 
 local HORIZON
@@ -321,10 +332,15 @@ local function horizon_path()
     return table.concat(p)
 end
 
+-- measuring (script-message polderprix-skip <part>): leave one layer out
+local SKIP = {}
+mp.register_script_message("polderprix-skip", function(k) SKIP = {}; if k and k ~= "" then SKIP[k] = true end end)
+
 local function draw(out)
     local t = A.now()
     local shx = G.shake > 0 and (math.random() - 0.5) * G.shake or 0
     -- sky and the far horizon
+    if not SKIP["sky"] then
     out[#out + 1] = A.shape("6FA8DC", A.rect(0, 0, W, 300))
     out[#out + 1] = A.shape("9CC4E6", A.rect(0, 300, W, 160))
     out[#out + 1] = A.shape("CFE3F0", A.rect(0, 460, W, 140))
@@ -332,6 +348,7 @@ local function draw(out)
     local off = floor(G.bg * 30) % W
     out[#out + 1] = A.shape("6F8A7A", HORIZON, -off, 500)
     out[#out + 1] = A.shape("6F8A7A", HORIZON, W - off, 500)
+    end
 
     -- the road, near to far
     local base = seg_at(G.pos)
@@ -384,8 +401,8 @@ local function draw(out)
     end
     local order = { { "6FAF3C", B.gl }, { "64A034", B.gd }, { "4A86B8", B.wl }, { "4580B0", B.wd }, { "3D6E9A", B.sl },
                     { "C83C32", B.kr }, { "E8E8E8", B.kw }, { "707070", B.rl }, { "6A6A6A", B.rd }, { "F4F4F4", B.ln } }
-    for _, o in ipairs(order) do
-        if #o[2] > 0 then out[#out + 1] = A.shape(o[1], table.concat(o[2])) end
+    for k, o in ipairs(order) do
+        if #o[2] > 0 and not SKIP["road"] and not (SKIP["grass"] and k <= 2) then out[#out + 1] = A.shape(o[1], table.concat(o[2])) end
     end
 
     -- sprites and traffic, far to near
@@ -396,35 +413,41 @@ local function draw(out)
         table.insert(cars_in[k], c)
     end
     local molen = molen_parts(t)
+    local scenery, traffic, texts = new_buckets(), new_buckets(), {}
     for v = #vis, 1, -1 do
+        if SKIP["sprites"] then break end
         local s = vis[v]
         local half = s.sc * ROADW * W / 2
         for _, sp in ipairs(s.sprites) do
             local def = SPR[sp.k]
             local parts, w = def and def.parts or molen, def and def.w or MOLEN_W
-            sprite(out, parts, s.sx + sp.x * half, s.sy, s.sc * w * W / 2, s.clip)
+            sprite(scenery, parts, s.sx + sp.x * half, s.sy, s.sc * w * W / 2, s.clip)
         end
         if CHECKPOINTS[s.i] then
             local px = half * 2.3
-            sprite(out, { { "333333", { rect(-0.5, 0, 0.015, 0.42), rect(0.485, 0, 0.015, 0.42) } },
+            sprite(scenery, { { "333333", { rect(-0.5, 0, 0.015, 0.42), rect(0.485, 0, 0.015, 0.42) } },
                           { "F2C230", { rect(-0.5, 0.32, 1, 0.1) } } }, s.sx, s.sy, px, s.clip)
             if px > 200 then
-                out[#out + 1] = fmt("{\\an5\\pos(%d,%d)\\clip(0,0,%d,%d)\\fs%d\\b1\\bord0\\1c&H202020&}CONTROLEPOST",
+                texts[#texts + 1] = fmt("{\\an5\\pos(%d,%d)\\clip(0,0,%d,%d)\\fs%d\\b1\\bord0\\1c&H202020&}CONTROLEPOST",
                     s.sx, s.sy - px * 0.37, W, s.clip, max(8, floor(px * 0.06)))
             end
         end
         for _, c in ipairs(cars_in[s.i] or {}) do
             local cx = s.sx + c.x * half
-            sprite(out, car_parts(c.kind, c.col), cx, s.sy, s.sc * c.w * ROADW * W / 2, s.clip)
+            sprite(traffic, car_parts(c.kind, c.col), cx, s.sy, s.sc * c.w * ROADW * W / 2, s.clip)
         end
     end
+    flush(out, scenery)
+    for _, tx in ipairs(texts) do out[#out + 1] = tx end
+    flush(out, traffic)
 
     -- our car
     local bx, by = W / 2 + G.steer * 30, H - 40 + (G.shake > 0 and (math.random() - 0.5) * G.shake or 0)
     local cw = 300
     local lean = G.steer * 0.05
     local function P(u, v) return { u + lean * v, v } end
-    sprite(out, {
+    local me = new_buckets()
+    sprite(me, {
         { "000000", { { P(-0.55, -0.02), P(0.55, -0.02), P(0.5, 0.05), P(-0.5, 0.05) } } },
         { "181818", { rect(-0.48, 0, 0.2, 0.16), rect(0.28, 0, 0.2, 0.16) } },
         { "D02A2A", { { P(-0.5, 0.1), P(0.5, 0.1), P(0.5, 0.42), P(-0.5, 0.42) }, { P(-0.38, 0.42), P(0.38, 0.42), P(0.3, 0.68), P(-0.3, 0.68) } } },
@@ -433,6 +456,7 @@ local function draw(out)
                                              or { rect(-0.47, 0.3, 0.16, 0.07), rect(0.31, 0.3, 0.16, 0.07) } },
         { "F2C230", { rect(-0.12, 0.16, 0.24, 0.07) } },
     }, bx, by, cw, H)
+    flush(out, me)
 
     -- the dashboard
     local speed = floor(G.v / MAXV * 120)
