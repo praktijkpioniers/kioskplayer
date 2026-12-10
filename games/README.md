@@ -19,6 +19,26 @@ It teaches light speed (distance = how far back you see), a touch of quantum ent
 (the hand-wave that gets the picture back instantly) and history. Each step could be a short
 prefab animation or a small hacking mini-game.
 
+## Design rule: two buttons AND a full controller (user, 2026-12-10)
+
+Every game must work with **just the two kiosk buttons** (green left, red right) **and** with a
+**full Bluetooth game controller**, detected automatically (mpv `--input-gamepad`, SDL, hot-plug).
+Neither is the "real" game with the other a crippled port: the two-button game is complete and fun
+on its own; the controller makes it richer (finer, faster, more at once), never different.
+
+- **One input layer, in arcade.lua.** Games ask for intents, not keys: `left` / `right` (always),
+  plus what a controller adds (analog steer/throttle, pads, shoulders). Without a controller those
+  extras simply never arrive and the game uses its two-button rule.
+- **Two buttons get their range from time, not from more buttons:** short press, hold, hold
+  longer, both together, both held (3 s = back to the menu: fixed, every game). WAAIER: short =
+  move over, hold = power. POLDERPRIX: hold = steer, both = brake.
+- **Say what the buttons do, on screen, in the mode you are in** (green/red hints with two
+  buttons; the controller's own labels with one). Switching mid-game must just work.
+- **Hard cases are the test:** the techno generator (pads, notes, pitch, tempo) must still make
+  music with two buttons - e.g. left = next track/part, right = change it, hold = the deeper level.
+  If a design cannot be made playable with two buttons, the design is wrong, not the rule.
+- The menu: controller-only games don't exist; a controller may unlock *extras* in a game.
+
 ## First: proof-of-concept games
 
 Simple arcade games playable with two buttons, to learn what Lua + mpv can carry on a Pi 4
