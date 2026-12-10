@@ -203,7 +203,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # menu -> the player); games_keys: which GPIO button is the game's LEFT and which its RIGHT.
     # A visitor's tag always ends the arcade.
     "games_dir": "./games",
-    "games": ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"],
+    "games": ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "waaier", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"],
     "games_timeout_s": 90.0,
     # power:off by a staff tag (or the control port), kept here so a restart doesn't undo it
     "power_on": True,

@@ -25,7 +25,7 @@ MENU = "menu"                     # games/menu.lua: the arcade's own menu, not a
 # games that use both buttons together (polderprix: brake) need them held longer to go back
 HOLD_BACK_S = {"polderprix": 6.0}
 ADMIN = "admin"                   # games/admin.lua: the staff's admin screen (kioskplayer feeds it)
-DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
+DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "waaier", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
 
 
 class GameMode:

@@ -93,6 +93,10 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   screen or so near they would be thousands of px (that one thing cost 60-850 ms a frame on a real
   display; headless it hides). borg display: ~4 ms draw, 60 fps. `script-message polderprix-skip
   sky|road|grass|sprites` leaves a layer out, to measure.
+- `waaier.lua` - WAAIER: a crosswind stage, seen from above. Left / right = 5% less / more power
+  (start 75% FTP); your team places you. Apparent wind (wind + own speed), shelter downwind behind
+  a rider (diagonal in a crosswind), an 8 m road the echelon has to fit on, an energy reserve (W')
+  above FTP; 4 teams of 5 that follow wheels, take turns, attack in crosswinds, sprint. ~0.7 ms.
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button
