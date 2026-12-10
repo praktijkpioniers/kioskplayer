@@ -113,8 +113,9 @@ local function step(dt)
         -- across the road: into the wheel's shelter (downwind of it), teammates upwind of the leader
         local n = sqrt(ax * ax + ay * ay) + 1e-6
         local ty = r.y
-        if r.team == 1 and not r.me then
-            ty = G.me.y - ay / n * 1.2
+        local guard = r.team == 1 and not r.me and abs(G.me.x - r.x) < 8 and r.e > 2000
+        if guard then                                   -- a teammate near the leader: upwind AND ahead of him,
+            ty = G.me.y - ay / n * 1.1                  -- so he rides in its shadow (against -apparent wind)
         elseif wheel and wheel.x - r.x < 6 then
             ty = wheel.y + ay / n * 1.0
         elseif abs(ay) / n > 0.3 then                   -- at the front in a crosswind: the windward side,
@@ -131,8 +132,11 @@ local function step(dt)
             G.robot_p = (G.robot_p or r.P) + (want - (G.robot_p or r.P)) * min(1, dt * 2)
             G.pct = max(60, min(140, floor(G.robot_p / r.ftp * 20 + 0.5) * 5))
             r.P = r.ftp * G.pct / 100
+        elseif guard then                                       -- hold the spot that shelters the leader
+            local tx = G.me.x - ax / n * 1.1
+            r.P = r.P + ((G.me.v + 0.8 * (tx - r.x) - r.v) * 60 - 0) * min(1, dt * 3)
         elseif r.team == 1 and G.me.x - r.x > 3 then
-            r.P = r.ftp * 0.7                                   -- wait for the leader
+            r.P = r.ftp * 0.7                                   -- dropped: wait for the leader
         else
             r.P = r.P + (ai_power(r, dt, wheel, ax, ay) - r.P) * min(1, dt * 3)
         end
