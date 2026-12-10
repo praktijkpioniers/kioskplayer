@@ -85,6 +85,11 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   `retroscoop_stars.lua`: named stars visible from Holland, with distance, colour, constellation) and
   the player walks the star map nearer/further - each star shows its name, distance and the year it
   sees. Add an item to the JSON and it is in the game. Test: `script-message retroscoop-test RRRRL 1`.
+- `polderprix.lua` - POLDERPRIX: a pseudo-3D race over the Waterlinie dikes. Left / right steer,
+  both = brake (both held 6 s, not 3, goes back to the menu: `HOLD_BACK_S` in gamemode.py).
+  Time runs down, a checkpoint gives 22 s; tractors, cyclists, cars and a bus to pass.
+  Road parts in one ASS event per colour (no overlap: each segment cut at the hill in front),
+  sprites scaled in Lua, far to near, clipped. borg: ~4 ms draw, 60 fps.
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button

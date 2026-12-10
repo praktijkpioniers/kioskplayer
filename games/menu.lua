@@ -16,6 +16,7 @@ local INFO = {
     water             = { "ONDER WATER",  "zet de polders onder water",       "6CC8FF" },
     schootsveld       = { "SCHOOTSVELD",  "houd het schootsveld vrij",        "E8C070" },
     seinpost          = { "SEINPOST",     "sein een woord in morse",          "FFE070" },
+    polderprix        = { "POLDERPRIX",   "racen over de dijk",               "FF5A5A" },
     flipper_verkeer   = { "SPITSUUR",     "flipperen in de file",             "F2C230" },
     flipper_winter    = { "WINTERWEER",   "code oranje op de flipperkast",    "9CD0FF" },
     flipper_kerst     = { "KERSTFLIPPER", "ho ho hoge score",                 "FFD54A" },
@@ -24,7 +25,7 @@ local INFO = {
     snake             = { "SNAKE",        "eet, groei, bijt jezelf niet",     "8CFF6A" },
     invasie           = { "INVASIE",      "houd ze tegen",                    "FF7AD0" },
 }
-local ORDER = { "retroscoop", "water", "schootsveld", "seinpost", "flipper_verkeer", "flipper_winter",
+local ORDER = { "retroscoop", "water", "schootsveld", "seinpost", "polderprix", "flipper_verkeer", "flipper_winter",
                 "flipper_kerst", "flipper_kerstdief", "breakout", "snake", "invasie" }
 
 local games = {}

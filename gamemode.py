@@ -8,7 +8,8 @@ The player stays in charge; a game only draws and reads the two buttons:
   message(args) what a script sends (script-message game-...): game-pick <name> from the menu
                 starts that game ("" = leave the arcade); results are logged (later: a server)
   tick(now)     False = leave the arcade: nobody pressed a button for timeout_s, the menu's
-                STOPPEN, or both buttons held 3 s in the menu (in a game: back to the menu)
+                STOPPEN, or both buttons held 3 s in the menu (in a game: back to the menu; 6 s in a
+                game that brakes with both, HOLD_BACK_S)
 
 Config: games_dir ("./games"), games (the menu's games, in order), games_timeout_s (90),
 games_keys ({"subtitle": "LEFT", "play": "RIGHT"}: which button is which).
@@ -21,8 +22,10 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 MENU = "menu"                     # games/menu.lua: the arcade's own menu, not a game in the list
+# games that use both buttons together (polderprix: brake) need them held longer to go back
+HOLD_BACK_S = {"polderprix": 6.0}
 ADMIN = "admin"                   # games/admin.lua: the staff's admin screen (kioskplayer feeds it)
-DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
+DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
 
 
 class GameMode:
@@ -168,7 +171,7 @@ class GameMode:
         if not self.active or self.leave:
             return False
         now = time.time() if now is None else now
-        if self.both_since is not None and now - self.both_since >= 3.0:
+        if self.both_since is not None and now - self.both_since >= HOLD_BACK_S.get(self.name or "", 3.0):
             if self.in_menu or self.name == ADMIN:
                 self.log(f"GAME both buttons held in the {self.name}: leaving")
                 return False
