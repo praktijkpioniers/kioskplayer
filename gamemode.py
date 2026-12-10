@@ -29,13 +29,15 @@ ADMIN = "admin"                   # games/admin.lua: the staff's admin screen (k
 # games whose interface really needs a game controller (the design rule, games/README.md): left
 # out of the menu on a player without one. The rest work on the two buttons, a controller enriches.
 NEEDS_CONTROLLER: set[str] = set()
-BTN_GAMEPAD = 0x130                  # linux/input-event-codes.h: BTN_SOUTH, the first gamepad button
+BTN_JOYSTICK, BTN_GAMEPAD = 0x120, 0x130   # linux/input-event-codes.h: BTN_TRIGGER, BTN_SOUTH
 
 
 def controllers(text: Optional[str] = None) -> list[str]:
     """The game controllers attached now, USB or Bluetooth (their names), from
-    /proc/bus/input/devices: a joystick handler (jsN), or a device with gamepad buttons. No mpv,
-    no udev rules, no by-id links (Bluetooth devices have none)."""
+    /proc/bus/input/devices: a device with gamepad buttons (BTN_SOUTH..) or joystick buttons
+    (BTN_TRIGGER.., cheap generic pads) that is not a mouse. Not the js handler: joydev gives one
+    to things like VirtualBox's mouse integration too. No mpv, no udev, no by-id links (Bluetooth
+    devices have none)."""
     if text is None:
         try:
             text = Path("/proc/bus/input/devices").read_text(errors="replace")
@@ -52,12 +54,14 @@ def controllers(text: Optional[str] = None) -> list[str]:
                 handlers = line[12:]
             elif line.startswith("B: KEY="):
                 keys = line[7:].strip()
-        pad = any(h.startswith("js") for h in handlers.split())
-        if not pad and keys:
-            words = keys.split()
-            i = len(words) - 1 - BTN_GAMEPAD // word      # words are printed highest first
-            pad = 0 <= i < len(words) and bool(int(words[i], 16) >> (BTN_GAMEPAD % word) & 1)
-        if pad and name:
+        words = keys.split()
+
+        def bit(n: int) -> bool:
+            i = len(words) - 1 - n // word      # words are printed highest first
+            return 0 <= i < len(words) and bool(int(words[i], 16) >> (n % word) & 1)
+
+        mouse = any(h.startswith("mouse") for h in handlers.split())
+        if name and words and not mouse and (bit(BTN_GAMEPAD) or bit(BTN_JOYSTICK)):
             found.append(name)
     return found
 

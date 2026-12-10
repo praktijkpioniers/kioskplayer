@@ -69,14 +69,24 @@ N: Name="RFID reader"
 H: Handlers=sysrq kbd event5
 B: KEY=1000000000007 ff800000000007ff febeffdff3cfffff fffffffffffffffe
 
+I: Bus=0001 Vendor=80ee Product=cafe
+N: Name="VirtualBox mouse integration"
+H: Handlers=mouse1 event5 js0
+B: KEY=1f0000 0 0 0 0
+
+I: Bus=0003 Vendor=0079 Product=0006
+N: Name="DragonRise Generic USB Joystick"
+H: Handlers=event9 js1
+B: KEY=fff00000000 0 0 0 0
+
 I: Bus=0005 Vendor=2dc8 Product=6101
 N: Name="8BitDo Pro 2"
 H: Handlers=event22
 B: KEY=7fff000000000000 0 0 0 0
 """
 if gamemode.struct.calcsize("P") == 8:
-    check("controllers: a js handler or gamepad buttons; a tag reader is not one",
-          real_controllers(SAMPLE), ["Xbox Wireless Controller", "8BitDo Pro 2"])
+    check("controllers: gamepad or joystick buttons; a tag reader or a mouse with a js handler is not one",
+          real_controllers(SAMPLE), ["Xbox Wireless Controller", "DragonRise Generic USB Joystick", "8BitDo Pro 2"])
 check("controllers: nothing attached", real_controllers(""), [])
 ipc, logs = Ipc(), []
 g = gamemode.GameMode(ipc, {"games": ["snake", "flipper_verkeer"]}, log=logs.append)
