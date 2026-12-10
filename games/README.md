@@ -34,13 +34,15 @@ on its own; the controller makes it richer (finer, faster, more at once), never 
   move over, hold = power. POLDERPRIX: hold = steer, both = brake.
 - **Say what the buttons do, on screen, in the mode you are in** (green/red hints with two
   buttons; the controller's own labels with one). Switching mid-game must just work.
-- **Controller-first games, never controller-only** (user, same day). A game may be designed for
-  the controller (the techno generator: pads, notes, pitch, tempo) - but it ALWAYS has a two-button
-  fallback, however clumsy or limited: not every player has a controller attached. The menu lists
-  every game everywhere. Fallback example, techno: left = next part (kick, hats, bass, lead, tempo),
-  right = change it (next pattern / note), hold right = one level deeper, both = break. It may only
-  play preset patterns with two buttons - limited is fine, absent is not.
-- If the controller goes away mid-game, the game carries on in its two-button mode.
+- **Controller-first games keep a two-button fallback where they can** (the user, same day): it
+  may be clumsy or limited (techno with two buttons: left = next part, right = change it, hold
+  right = deeper, both = break; perhaps only preset patterns). Not every player has a controller.
+- **Truly controller-dependent games are allowed**: if an interface really needs a game controller,
+  the game declares `needs = "controller"` and is simply left out on two-button machines (the menu
+  lists it only on a player with a controller). Use this only when a fallback would be pointless.
+- If the controller goes away mid-game: a game with a fallback carries on in its two-button mode;
+  a controller-dependent one pauses ("sluit de controller aan") and returns to the menu after the
+  usual timeout.
 
 ## First: proof-of-concept games
 
