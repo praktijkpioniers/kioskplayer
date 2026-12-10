@@ -7,30 +7,38 @@
 -- in a crosswind. The stage runs over a dike: up in the wind, and the road is only 5 m wide: in a crosswind the echelon (de waaier) fills it and
 -- whoever doesn't fit rides in the gutter without shelter and gets dropped.
 -- Energy: above FTP you burn your reserve (W'), below it you get it back slowly. Empty = no more
--- than 95% FTP. The other teams ride for themselves, take turns, attack in crosswinds, sprint.
+-- than 95% FTP. Every team has a leader (kopman: you, in orange), three domestiques (knechten)
+-- who shelter their leader until they are empty, and a sprinter who saves himself for the finish.
+-- Riders differ: FTP, reserve (W'), weight, sprint. The route is fixed; the wind isn't: every race
+-- it blows from somewhere else, so the same polder gives another race (later: today's real wind).
 local mp = require "mp"
 package.path = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "?.lua;" .. package.path
 local A = require "arcade"
 
 local W, H = A.W, A.H
 local fmt, floor, abs, min, max, sqrt, cos, sin, rad = string.format, math.floor, math.abs, math.min, math.max, math.sqrt, math.cos, math.sin, math.rad
-local RHO, CDA, MASS, CRR = 1.2, 0.30, 75, 0.004 * 75 * 9.81
+local RHO, CDA, G9 = 1.2, 0.30, 9.81
 local ROAD = 5                                    -- m wide: a dike road (the echelon fits 6 or 7)
 local HOLD_S = 0.35                               -- s: shorter = move over, longer = power
-local WPRIME = 18000                              -- J above FTP
 
 -- the stage: sections {length m, wind from (degrees, 0 = straight ahead, 90 = from the left), m/s}
 -- (on the dike: a quarter more wind than down in the polder)
-local COURSE = { { 500, 10, 7.5 }, { 700, 80, 11 }, { 400, 170, 7.5 }, { 600, -75, 11 }, { 300, 20, 9 }, { 500, 60, 10 } }
+-- the route: sections {length m, heading (degrees, 0 = the start's direction, + = turned right),
+-- how exposed (the wind's strength there)}; the wind is drawn per race (G.wf from, G.ws m/s)
+local COURSE = { { 500, 0, 1.0 }, { 700, -70, 1.1 }, { 400, -160, 0.95 }, { 600, 85, 1.1 }, { 300, -10, 1.0 }, { 500, -50, 1.05 } }
 local FINISH = 0
 for _, c in ipairs(COURSE) do FINISH = FINISH + c[1] end
+local G
+local function section_wind(c)                   -- relative to the road: 0 = straight ahead, 90 = from the left
+    return ((G.wf - c[2]) + 180) % 360 - 180, G.ws * c[3]
+end
 local function wind_at(x)
     local d = 0
     for _, c in ipairs(COURSE) do
-        if x < d + c[1] then return c[2], c[3] end
+        if x < d + c[1] then return section_wind(c) end
         d = d + c[1]
     end
-    return COURSE[#COURSE][2], COURSE[#COURSE][3]
+    return section_wind(COURSE[#COURSE])
 end
 local function wind_name(phi, ws)
     local a = abs(((phi + 180) % 360) - 180)
@@ -39,20 +47,40 @@ local function wind_name(phi, ws)
 end
 
 local TEAMS = { { "oranje", "F28C28" }, { "blauw", "2A5CC8" }, { "groen", "3C9A3C" }, { "zwart", "303030" } }
+local NAMES = { "de Vries", "Jansen", "Bakker", "Visser", "Smit", "Meijer", "de Boer", "Mulder", "de Groot", "Bos",
+                "Vos", "Peters", "Hendriks", "van Dijk", "Kok", "Dekker", "Brouwer", "de Wit", "Dijkstra", "Smits" }
+-- roles: a leader (kopman), three domestiques (knecht), a sprinter. ftp W, wp J (reserve above
+-- FTP), m kg (rider + bike), sprint = the power he can hold in the final, times FTP
+local ROLES = { "kopman", "knecht", "knecht", "knecht", "sprinter" }
+local function stats(role)
+    local r = math.random
+    if role == "kopman" then return { ftp = 300 + r(0, 15), wp = 20000, m = 72, sprint = 1.45 } end
+    if role == "sprinter" then return { ftp = 280 + r(0, 10), wp = 26000, m = 80, sprint = 1.8 } end
+    return { ftp = 295 + r(0, 25), wp = 14000 + r(0, 3000), m = 74, sprint = 1.4 }
+end
 
-local G
 local function new_race(auto)
-    local R = {}
+    local R, names = {}, {}
+    for k, n in ipairs(NAMES) do names[k] = n end
     for t, team in ipairs(TEAMS) do
-        for k = 1, 5 do
-            R[#R + 1] = { team = t, col = team[2], x = -((#R) % 7) * 1.6 - math.random() * 0.6,
-                          y = 0.6 + ((#R * 1.7) % (ROAD - 1.2)), v = 11, P = 230, ftp = 290 + math.random(0, 30),
-                          e = WPRIME, pull = 0, me = (t == 1 and k == 1), aggressive = (t == 3 or t == 2) }
+        for k, role in ipairs(ROLES) do
+            local st = stats(role)
+            local r = { team = t, col = team[2], role = role, x = -((#R) % 7) * 1.6 - math.random() * 0.6,
+                        y = 0.6 + ((#R * 1.7) % (ROAD - 1.2)), v = 11, P = 230, pull = 0,
+                        me = (t == 1 and k == 1), aggressive = (t == 3 or t == 2),
+                        name = table.remove(names, math.random(#names)) }
+            for key, v in pairs(st) do r[key] = v end
+            r.e = r.wp
+            R[#R + 1] = r
         end
     end
     local me = R[1]
-    me.ftp = 305
-    G = { auto = auto, riders = R, me = me, pct = 75, ty = me.y, hold = {}, t0 = A.now(), state = "race", wind_t = 0, msg = nil, msg_t = 0 }
+    me.ftp, me.name = 305, "JIJ"
+    local leaders = {}
+    for _, r in ipairs(R) do if r.role == "kopman" then leaders[r.team] = r end end
+    G = { auto = auto, riders = R, me = me, leaders = leaders, pct = 75, ty = me.y, hold = {}, t0 = A.now(),
+          state = "race", msg = nil, msg_t = 0, empty = {},
+          wf = math.random(0, 359), ws = 7 + math.random() * 4 }
 end
 
 -- the apparent wind (air relative to the rider, road coords: x ahead, y to the right) and shelter
@@ -94,13 +122,14 @@ local function ai_power(r, dt, wheel, ax, ay)
     local cross = abs(sin(rad(phi))) * ws
     local target
     if G.state == "race" and FINISH - r.x < 250 and r.e > 3000 then
-        target = r.ftp * 1.45                                   -- the sprint
+        target = r.ftp * r.sprint                               -- the sprint
     elseif wheel and wheel.x - r.x < 6 then
         local gap = wheel.x - r.x - 1.0
         target = r.P + (wheel.v + 0.6 * gap - r.v) * 60
     else
         r.pull = r.pull + dt
-        target = r.ftp * ((r.aggressive and cross > 5) and 1.12 or 0.95)
+        target = r.ftp * ((r.aggressive and cross > 5 and r.role ~= "sprinter") and 1.12
+                          or r.role == "sprinter" and 0.85 or 0.95)       -- a sprinter doesn't pull
         if r.pull > 20 then target = r.ftp * 0.75 end           -- done at the front: let them through
         if r.pull > 26 then r.pull = 0 end
     end
@@ -116,11 +145,12 @@ local function step(dt)
         local n = sqrt(ax * ax + ay * ay) + 1e-6
         local ty = r.y
         if r.me and not G.auto then ty = G.ty end               -- where you asked to ride
-        local guard = r.team == 1 and not r.me and abs(G.me.x - r.x) < 8 and r.e > 2000
+        local lead = G.leaders[r.team]
+        local guard = r.role == "knecht" and abs(lead.x - r.x) < 8 and r.e > 0.12 * r.wp
         if r.me and not G.auto then
             -- yours
         elseif guard then                               -- a teammate near the leader: upwind AND ahead of him,
-            ty = G.me.y - ay / n * 1.1                  -- so he rides in its shadow (against -apparent wind)
+            ty = lead.y - ay / n * 1.1                  -- so he rides in its shadow (against -apparent wind)
         elseif wheel and wheel.x - r.x < 6 then
             ty = wheel.y + ay / n * 1.0
         elseif abs(ay) / n > 0.3 then                   -- at the front in a crosswind: the windward side,
@@ -138,21 +168,25 @@ local function step(dt)
             G.pct = max(60, min(140, floor(G.robot_p / r.ftp * 20 + 0.5) * 5))
             r.P = r.ftp * G.pct / 100
         elseif guard then                                       -- hold the spot that shelters the leader
-            local tx = G.me.x - ax / n * 1.1
-            r.P = r.P + ((G.me.v + 0.8 * (tx - r.x) - r.v) * 60 - 0) * min(1, dt * 3)
-        elseif r.team == 1 and G.me.x - r.x > 3 then
-            r.P = r.ftp * 0.7                                   -- dropped: wait for the leader
+            local tx = lead.x - ax / n * 1.1
+            r.P = r.P + ((lead.v + 0.8 * (tx - r.x) - r.v) * 60 - 0) * min(1, dt * 3)
+        elseif r.role == "knecht" and lead.x - r.x > 3 and r.e > 0.12 * r.wp then
+            r.P = r.ftp * 0.7                                   -- dropped behind: wait for the leader
         else
             r.P = r.P + (ai_power(r, dt, wheel, ax, ay) - r.P) * min(1, dt * 3)
         end
         if r.e <= 0 then r.P = min(r.P, r.ftp * 0.95) end
-        r.P = max(80, min(r.ftp * 1.6, r.P))
-        r.e = r.P > r.ftp and r.e - (r.P - r.ftp) * dt or min(WPRIME, r.e + (r.ftp - r.P) * dt * 0.5)
+        r.P = max(80, min(r.ftp * max(1.6, r.sprint), r.P))
+        r.e = r.P > r.ftp and r.e - (r.P - r.ftp) * dt or min(r.wp, r.e + (r.ftp - r.P) * dt * 0.5)
+        if r.team == 1 and r.role ~= "kopman" and r.e < 0.12 * r.wp and not G.empty[r] then   -- one of yours is done
+            G.empty[r] = true
+            if not G.auto then G.msg, G.msg_t = r.name:upper() .. " IS LEEG", A.now() + 2.5 end
+        end
         r.e = max(0, r.e)
         -- the forces: pedals, air (apparent wind, less in shelter), rolling
         r.sh = shelter(r, ax, ay)
         local air = 0.5 * RHO * CDA * (1 - r.sh) * sqrt(ax * ax + ay * ay) * ax
-        local acc = (r.P / max(r.v, 2) + air - CRR) / MASS
+        local acc = (r.P / max(r.v, 2) + air - 0.004 * r.m * G9) / r.m
         r.v = max(2, r.v + acc * dt)
         r.x = r.x + r.v * dt
     end
@@ -221,7 +255,6 @@ local RIDER_W = 0.55                               -- m: a rider from behind
 local DIKEH, SLOPE = 5, 1.3                        -- m the road lies above the polder; slope 1 : 1.3
 local EDGE = ROAD / 2 + 0.4                        -- the crest's edge; the slope's toe:
 local TOE = EDGE + DIKEH * SLOPE
-local WINDFROM = 250                               -- the true wind (degrees); the road's heading follows
 
 -- each section's heading: the wind comes from `phi` relative to the road
 local BENDS, d0 = {}, 0
@@ -229,7 +262,7 @@ for k, c in ipairs(COURSE) do
     d0 = d0 + c[1]
     local nxt = COURSE[k + 1]
     if nxt then
-        local dh = ((c[2] - nxt[2]) + 180) % 360 - 180      -- heading change = -(change of relative wind)
+        local dh = ((nxt[2] - c[2]) + 180) % 360 - 180      -- the road turns: heading change
         BENDS[#BENDS + 1] = { at = d0, dh = dh }
     end
 end
@@ -473,10 +506,10 @@ local function draw(out)
     -- top: the stage, its wind sections and where everyone is
     if SKIP.hud then return end
     out[#out + 1] = A.shape("102030", A.rect(0, 0, W, 150), 0, 0, 110)
-    local L, R0 = 120, W - 420
+    local L, R0 = 120, W - 480
     local d = 0
     for _, c in ipairs(COURSE) do
-        local kind = wind_name(c[2], c[3])
+        local kind = wind_name(section_wind(c))
         local col = kind == "KANTWIND" and "E05050" or kind == "TEGENWIND" and "E0A040" or "60C060"
         out[#out + 1] = A.shape(col, A.rect(L + d / FINISH * (R0 - L), 40, c[1] / FINISH * (R0 - L) - 4, 18))
         d = d + c[1]
@@ -486,17 +519,50 @@ local function draw(out)
     out[#out + 1] = A.shape("FFFFFF", table.concat(dots))
     out[#out + 1] = A.shape("FFD828", A.rect(L + max(0, min(1, me.x / FINISH)) * (R0 - L) - 4, 30, 8, 52))
     out[#out + 1] = A.text(L, 110, 4, 30, "C8C8D8", fmt("nog %.1f km", max(0, FINISH - me.x) / 1000))
-    out[#out + 1] = A.text(L + 300, 110, 4, 30, "C8C8D8", "rood: kantwind   geel: tegenwind   groen: rugwind")
-    -- the wind compass, relative to the road (the road runs to the right)
-    local cx, cy = W - 230, 95
+    out[#out + 1] = A.text(L + 300, 110, 4, 30, "C8C8D8", "rood: kantwind   geel: tegenwind   groen: rugwind  (de echte wind)")
+    -- the wind compass, the road running up: thin grey = the true wind over the polder, bold white =
+    -- the wind you feel (true wind + your own speed: at 35 km/h even a side wind comes mostly from
+    -- the front - which is why the echelon runs diagonally)
+    local cx, cy = W - 390, 95
     out[#out + 1] = A.shape("1E3A55", A.circle(cx, cy, 70))
     out[#out + 1] = A.shape("6A6A6A", A.rect(cx - 8, cy - 70, 16, 140))
-    local ax, ay = sin(rad(phi)) * 55, cos(rad(phi)) * 55        -- the air's flow on screen: right = +x, ahead = up
-    out[#out + 1] = A.shape("FFFFFF", fmt("m %d %d l %d %d l %d %d l %d %d ", cx - ax - ay * 0.12, cy - ay + ax * 0.12, cx + ax, cy + ay,
-        cx - ax + ay * 0.12, cy - ay - ax * 0.12, cx - ax * 0.6, cy - ay * 0.6))
+    local function arrow(col, fx, fy, len, w)    -- the air's flow (road coords: fx ahead, fy right)
+        local n = sqrt(fx * fx + fy * fy) + 1e-6
+        local ux, uy = fy / n * len, -fx / n * len -- on screen: right = +x, ahead = up
+        out[#out + 1] = A.shape(col, fmt("m %d %d l %d %d l %d %d l %d %d ", cx - ux - uy * w, cy - uy + ux * w, cx + ux, cy + uy,
+            cx - ux + uy * w, cy - uy - ux * w, cx - ux * 0.6, cy - uy * 0.6))
+    end
+    arrow("8AA0B8", -cos(rad(phi)) * ws, sin(rad(phi)) * ws, 50, 0.08)
+    local fax, fay = apparent(me)
+    arrow("FFFFFF", fax, fay, 62, 0.14)
     local kind, kmh = wind_name(phi, ws)
-    out[#out + 1] = A.text(cx + 90, cy - 20, 4, 30, kind == "KANTWIND" and "FF7070" or "FFFFFF", kind)
-    out[#out + 1] = A.text(cx + 90, cy + 20, 4, 30, "FFFFFF", kmh .. " km/u")
+    out[#out + 1] = A.text(cx + 85, cy - 30, 4, 28, kind == "KANTWIND" and "FF7070" or "FFFFFF", fmt("%s %d km/u", kind, kmh))
+    local felt = math.deg(math.atan2(fay, -fax))                -- 0 = from ahead, + = from the left
+    local a = abs(felt)
+    local side = felt > 0 and "links" or "rechts"
+    local from = a < 15 and "van voren" or a < 70 and ("schuin " .. side .. "-voren") or a < 110 and ("van " .. side)
+                 or a < 165 and ("schuin " .. side .. "-achter") or "van achteren"
+    out[#out + 1] = A.text(cx + 90, cy + 12, 4, 26, "FFFFFF", fmt("je voelt %d km/u", floor(sqrt(fax * fax + fay * fay) * 3.6 + 0.5)))
+    out[#out + 1] = A.text(cx + 90, cy + 44, 4, 26, "C8C8D8", from)
+
+    -- your team: who is still there to shelter you, and how much they have left
+    out[#out + 1] = A.shape("102030", A.rect(20, 640, 330, 300), 0, 0, 110)
+    out[#out + 1] = A.text(40, 668, 4, 28, "F28C28", "PLOEG")
+    local bars, empty_bars, k = {}, {}, 0
+    for _, r in ipairs(G.riders) do
+        if r.team == 1 and not r.me then
+            local y = 710 + k * 54
+            local f = max(0, r.e / r.wp)
+            local gap = me.x - r.x
+            out[#out + 1] = A.text(40, y, 4, 26, f < 0.12 and "FF7070" or "FFFFFF",
+                r.name .. (r.role == "sprinter" and "  (sprint)" or "") .. (gap > 30 and fmt("  +%d m", floor(gap)) or ""))
+            empty_bars[#empty_bars + 1] = A.rect(40, y + 18, 280, 10)
+            bars[#bars + 1] = A.rect(40, y + 18, floor(280 * f), 10)
+            k = k + 1
+        end
+    end
+    out[#out + 1] = A.shape("303030", table.concat(empty_bars))
+    out[#out + 1] = A.shape("40C060", table.concat(bars))
 
     -- bottom: power, energy, speed, place
     out[#out + 1] = A.shape("102030", A.rect(0, 960, W, 120), 0, 0, 60)
@@ -505,7 +571,7 @@ local function draw(out)
     out[#out + 1] = A.text(420, 1010, 4, 30, "C8C8D8", fmt("%d W", floor(me.P)))
     out[#out + 1] = A.text(600, 1010, 4, 34, "FFFFFF", "ENERGIE")
     out[#out + 1] = A.shape("303030", A.rect(780, 990, 400, 40))
-    local ef = me.e / WPRIME
+    local ef = me.e / me.wp
     out[#out + 1] = A.shape(ef < 0.2 and "E04040" or "40C060", A.rect(780, 990, floor(400 * ef), 40))
     out[#out + 1] = A.text(1240, 1010, 4, 40, "FFFFFF", fmt("%d km/u", floor(me.v * 3.6)))
     out[#out + 1] = A.text(W - 40, 1010, 6, 44, "FFD828", fmt("PLEK %d / %d", place_of(me), #G.riders))
