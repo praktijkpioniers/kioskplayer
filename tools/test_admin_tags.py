@@ -187,6 +187,9 @@ check("admin tag: the admin screen", (m.state, m.games.name), ("GAME", "admin"))
 m._handle_tag("0000000600", dict(reader))
 c = cards()[-1]
 check("a visitor's tag: its card, not a language", (m.state, m.chosen, c["lang"], c["registry"]["status"]), ("GAME", [], "de", "off"))
+seen_before = c["seen"]
+m._handle_tag("0000000600", dict(reader)); m._handle_tag("0000000600", dict(reader))
+check("lying on the reader: 'last seen' not overwritten by this screen", cards()[-1]["seen"], seen_before)
 check("languages offered", [l for l, _ in c["langs"]], ["nl", "en", "de", "fr", "it"])
 m._handle_tag("0000000501", dict(reader))
 check("a power tag on the admin screen: shown, not done", (m.power_on, cards()[-1]["action"]), (True, "power:toggle"))

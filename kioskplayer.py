@@ -1478,11 +1478,14 @@ class App:
         if pend and (self.registry_id(pend[1]["tag"]) or self.tag_key(pend[1]["tag"])) != key:
             self._admin_pending = None                     # another tag: the choice for the last one is off
             log("ADMIN-SCREEN another tag: the pending choice dropped")
+        shown = self.__dict__.setdefault("_admin_shown", {})
+        again = reg is None and time.time() - shown.get(key, -1e9) < 30
+        shown[key] = time.time()
         if reg is not None:
             cache[key] = (time.time(), reg)
-        elif key in cache and time.time() - cache[key][0] < 30:
-            reg = cache[key][1]                            # (a tag lying on the reader re-fires)
-        if reg is None:
+        elif again:                                        # a tag lying on the reader re-fires every
+            reg = cache.get(key, (0, {"status": "busy" if self.cfg.get("tag_registry_url") else "off"}))[1]
+        if reg is None:                                    # ~3.5 s: no new note, look-up or "last seen"
             seen = self._last_seen(tag)
             self._admin_seen_txt = getattr(self, "_admin_seen_txt", {})
             self._admin_seen_txt[key] = seen
