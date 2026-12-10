@@ -51,7 +51,7 @@ CONTROL_MAGIC = b"CONFIG_CHANGED\n"
 import mlang
 import roombus
 import tagreader
-from gamemode import GameMode
+from gamemode import ADMIN, GameMode
 from themes import ENGINE_LUA, ThemeController, ThemeRoom
 
 # GPIO optional (PC dev mode)
@@ -1320,10 +1320,10 @@ class App:
 
     # staff actions, <area>:<verb>. One entry, do_action(), for a staff tag, the control port
     # (webcontrol's /api/action) and later Home Assistant; player_state.json says how things stand.
-    ADMIN_AREAS = ("themes", "arcade", "power")
+    ADMIN_AREAS = ("themes", "arcade", "power", "admin")
     ADMIN_VERBS = ("on", "off", "toggle")
     ADMIN_ALIASES = {"games": "arcade:toggle", "arcade": "arcade:toggle", "power": "power:toggle",
-                     "themes": "themes:toggle"}
+                     "themes": "themes:toggle", "admin": "admin:toggle"}
     # what a tag only the registry knows may do: EM 125 kHz tags clone trivially, so switching a
     # screen off stays with tags in this player's own admin_tags
     REGISTRY_SAFE = ("themes", "arcade", "game")
@@ -1362,6 +1362,15 @@ class App:
             if on and self.state != "GAME":
                 self.enter_game(None)
             elif not on and self.state == "GAME":
+                self.leave_game()
+        elif area == "admin":
+            here = self.state == "GAME" and self.games.name == ADMIN
+            on = not here if verb == "toggle" else verb == "on"
+            log(f"ADMIN {src}: {a} -> admin screen {'open' if on else 'closed'}")
+            if on and not here:
+                self._admin_pending = None
+                self.enter_game(ADMIN, {"admin-host": socket.gethostname()})
+            elif not on and here:
                 self.leave_game()
         else:                                         # game:<name>
             log(f"ADMIN {src}: {a}")
@@ -1433,6 +1442,173 @@ class App:
         elif not self._sleep_soft_phase:
             self._enter_soft_black()                      # blank_mode NONE: black at least
 
+    # ── the admin screen (games/admin.lua): a staff tag in admin_tags opens it; any tag read then
+    # is shown (its id, what this screen and the registry couple it to, when it was last seen) and
+    # can be coupled here, in config.json: a language, a staff function, or nothing ──
+    ADMIN_SCREEN_LANGS = ("nl", "en", "de", "fr")
+    ADMIN_SCREEN_ACTIONS = (("themes:toggle", "Seizoensthema aan/uit"), ("arcade:toggle", "Arcade"),
+                            ("power:toggle", "Scherm aan/uit"), ("admin:toggle", "Beheerscherm"))
+
+    def _local_coupling(self, tag: str) -> tuple[str, str]:
+        """(language, staff action) this screen's config.json gives the tag, either may be ""."""
+        rid = self.registry_id(tag)
+        lang = self.rfid_tags.get(self.tag_key(tag)) or (rid and self.rfid_tags.get(self.tag_key(rid))) or ""
+        action = self.admin_tags.get(rid or self.tag_key(tag)) or ""
+        return lang, action
+
+    def _last_seen(self, tag: str) -> str:
+        try:
+            seen = json.loads((self.rfid_state_dir / "rfid_seen.json").read_text(encoding="utf-8"))
+        except Exception:
+            return ""
+        for x in seen if isinstance(seen, list) else []:
+            if isinstance(x, dict) and self.tag_key(x.get("tag", "")) == self.tag_key(tag):
+                ts = float(x.get("ts") or 0)
+                day = time.strftime("%d-%m", time.localtime(ts))
+                when = "vandaag" if day == time.strftime("%d-%m") else day
+                return f"{when} {time.strftime('%H:%M', time.localtime(ts))}" + (f" ({x['lang']})" if x.get("lang") else "")
+        return ""
+
+    def _admin_screen_tag(self, tag: str, info: dict, reg: Optional[dict]) -> None:
+        """A tag read while the admin screen is open: show it (the registry's part comes later)."""
+        self.games.last_press = time.time()               # a read counts as use (no time-out)
+        cache = self.__dict__.setdefault("_admin_reg", {})
+        key = self.registry_id(tag) or self.tag_key(tag)
+        pend = getattr(self, "_admin_pending", None)
+        if pend and (self.registry_id(pend[1]["tag"]) or self.tag_key(pend[1]["tag"])) != key:
+            self._admin_pending = None                     # another tag: the choice for the last one is off
+            log("ADMIN-SCREEN another tag: the pending choice dropped")
+        if reg is not None:
+            cache[key] = (time.time(), reg)
+        elif key in cache and time.time() - cache[key][0] < 30:
+            reg = cache[key][1]                            # (a tag lying on the reader re-fires)
+        if reg is None:
+            seen = self._last_seen(tag)
+            self._admin_seen_txt = getattr(self, "_admin_seen_txt", {})
+            self._admin_seen_txt[key] = seen
+            self._note_tag(tag, info, "beheerscherm")
+            if self.cfg.get("tag_registry_url") and self.registry_id(tag):
+                threading.Thread(target=self._registry_lookup, args=(tag, info), daemon=True).start()
+                reg = {"status": "busy"}
+            else:
+                reg = {"status": "off"}
+        log(f"ADMIN-SCREEN tag {tag}: registry {reg}")
+        self._send_admin_card(tag, reg)
+
+    def _admin_card(self, tag: str, reg: dict, saved: str = "") -> dict:
+        lang, action = self._local_coupling(tag)
+        key = self.registry_id(tag) or self.tag_key(tag)
+        langs: list[str] = []
+        for l in list(self.ADMIN_SCREEN_LANGS) + [str(x) for x in getattr(self, "subtitle_lang_prefer", [])]:
+            if l and l != "off" and not any(mlang.same_lang(l, x) for x in langs):
+                langs.append(l)
+        return {"tag": tag, "id": self.registry_id(tag) or tag, "lang": lang, "lang_label": mlang.label(lang) if lang else "",
+                "action": action, "action_label": dict(self.ADMIN_SCREEN_ACTIONS).get(action, action),
+                "registry": {k: reg.get(k, "") for k in ("status", "lang", "fallback", "action")},
+                "seen": getattr(self, "_admin_seen_txt", {}).get(key, ""),
+                "langs": [[l, mlang.label(l)] for l in langs],
+                "actions": [list(a) for a in self.ADMIN_SCREEN_ACTIONS], "saved": saved}
+
+    def _send_admin_card(self, tag: str, reg: dict, saved: str = "", pending: str = "") -> None:
+        try:
+            card = dict(self._admin_card(tag, reg, saved), pending=pending)
+            self.renderer.ipc.command("script-message", "admin-card", json.dumps(card))
+        except Exception as ex:
+            log(f"ADMIN-SCREEN card not sent: {ex!r}")
+
+    # THE RULE of the admin screen: it may show and choose anything, but every change waits for a
+    # staff tag of this player's own (its OK button). Each change goes _admin_set (pending) ->
+    # _admin_approve (the tag) -> _admin_apply; a new kind of change (the video, subtitles ...)
+    # gets a branch in _admin_describe and _admin_apply, never a path around them.
+    ADMIN_PENDING_S = 60.0                              # a choice waits this long for approval
+
+    def _admin_set(self, raw: object) -> None:
+        """The admin screen chose a coupling: {"tag", "lang"} / {"tag", "action"} / {"tag", "clear":
+        true} ("" or {"cancel": true}: drop it). Nothing is saved yet: a staff tag of this player's
+        own has to be shown again (_admin_approve), so a screen left open only shows things."""
+        if not (self.state == "GAME" and self.games.name == ADMIN):
+            log("ADMIN-SCREEN set ignored: the admin screen is not open")
+            return
+        try:
+            d = json.loads(str(raw))
+        except ValueError:
+            d = {}
+        if not isinstance(d, dict) or d.get("cancel") or not d.get("tag"):
+            self._admin_pending = None
+            log("ADMIN-SCREEN choice dropped")
+            return
+        what = self._admin_describe(d)
+        if not what:
+            log(f"ADMIN-SCREEN set refused: {d!r}")
+            return
+        self.games.last_press = time.time()
+        self._admin_pending = (time.time(), d)
+        log(f"ADMIN-SCREEN tag {d['tag']}: {what} waits for a staff tag")
+        reg = self.__dict__.get("_admin_reg", {}).get(self.registry_id(d["tag"]) or self.tag_key(d["tag"]))
+        self._send_admin_card(str(d["tag"]), reg[1] if reg else {"status": "off"}, pending=what)
+
+    def _admin_describe(self, d: dict) -> str:
+        """What a choice does, in words ("" = not a valid choice)."""
+        if d.get("lang"):
+            lang = mlang.norm_lang(str(d["lang"]))
+            ok = lang and lang != "off" and re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]{1,8})*", lang)
+            return f"Taal: {mlang.label(lang)}" if ok else ""
+        if d.get("action"):
+            a = self.admin_action(d["action"])
+            return f"Functie: {dict(self.ADMIN_SCREEN_ACTIONS).get(a, a)}" if a else ""
+        return "Koppeling wissen" if d.get("clear") else ""
+
+    def _admin_approve(self, by: str) -> bool:
+        """A staff tag shown on the admin screen: save the pending choice (False: none pending)."""
+        pend, self._admin_pending = getattr(self, "_admin_pending", None), None
+        if not pend:
+            return False
+        if time.time() - pend[0] > self.ADMIN_PENDING_S:
+            log(f"ADMIN-SCREEN choice too old, not saved (staff tag {by})")
+            d = pend[1]
+            reg = self.__dict__.get("_admin_reg", {}).get(self.registry_id(d["tag"]) or self.tag_key(d["tag"]))
+            self._send_admin_card(str(d["tag"]), reg[1] if reg else {"status": "off"}, saved="Te laat: niet opgeslagen")
+            return True
+        log(f"ADMIN-SCREEN approved by staff tag {by}")
+        self._admin_apply(pend[1])
+        return True
+
+    def _admin_apply(self, d: dict) -> None:
+        """Save a coupling in config.json. A language and a staff action exclude each other."""
+        tag = str(d.get("tag") or "").strip()
+        self.games.last_press = time.time()
+        rid, tk = self.registry_id(tag), self.tag_key(tag)
+        same = lambda k: (rid and self.registry_id(k) == rid) or self.tag_key(k) == tk
+        lang = mlang.norm_lang(str(d.get("lang") or "")) if d.get("lang") else ""
+        action = self.admin_action(d.get("action")) if d.get("action") else ""
+        if not self._admin_describe(d) or d.get("lang") and not lang or d.get("action") and not action:
+            log(f"ADMIN-SCREEN set refused: {d!r}")
+            return
+        rt = {k: v for k, v in (self.cfg.get("rfid_tags") or {}).items() if not same(k)}
+        at = {k: v for k, v in (self.cfg.get("admin_tags") or {}).items() if not same(k)}
+        key = rid or tag
+        if lang:
+            rt[key] = lang
+            saved = f"Taal: {mlang.label(lang)}"
+        elif action:
+            at[key] = action
+            saved = f"Functie: {dict(self.ADMIN_SCREEN_ACTIONS).get(action, action)}"
+        elif d.get("clear"):
+            saved = "Koppeling gewist"
+        else:
+            log(f"ADMIN-SCREEN set: nothing to do in {d!r}")
+            return
+        self.cfg["rfid_tags"], self.cfg["admin_tags"] = rt, at
+        try:
+            save_config(self.cfg)
+        except Exception as ex:
+            log(f"ADMIN-SCREEN config not saved: {ex!r}")
+            saved = "NIET opgeslagen (fout)"
+        self.rfid_tags, self.admin_tags = self._load_rfid_tags(self.cfg), self._load_admin_tags(self.cfg)
+        log(f"ADMIN-SCREEN tag {tag}: {saved}")
+        cache = self.__dict__.get("_admin_reg", {}).get(rid or tk)
+        self._send_admin_card(tag, cache[1] if cache else {"status": "off"}, saved)
+
     def _publish_state(self) -> None:
         """How this screen stands, for the web page's /api/state (and so Home Assistant):
         rfid_state_dir/player_state.json."""
@@ -1481,13 +1657,16 @@ class App:
                 rq.add_header("Authorization", f"Bearer {tok}")
             with urllib.request.urlopen(rq, timeout=float(self.cfg.get("tag_registry_timeout_s", 2.0))) as r:
                 data = json.loads(r.read().decode("utf-8") or "{}")
-            res = {"lang": str(data.get("lang") or "").lower(), "fallback": str(data.get("fallback") or "").lower()}
+            res = {"lang": str(data.get("lang") or "").lower(), "fallback": str(data.get("fallback") or "").lower(),
+                   "status": "ok"}
             if data.get("action"):
                 res["action"] = str(data["action"]).strip().lower()     # a staff tag made at the phone
         except urllib.error.HTTPError as e:
+            res["status"] = "unknown" if e.code == 404 else "error"
             if e.code != 404:
                 log(f"TAG registry {url}: HTTP {e.code}")
         except Exception as e:
+            res["status"] = "error"
             log(f"TAG registry {url}: {e!r}")
         self._tag_q.put((tag, dict(info, _registry=res)))
 
@@ -1514,14 +1693,15 @@ class App:
         except Exception:
             return lang
 
-    def _admin_bounced(self, tag: str, info: dict) -> bool:
+    def _admin_bounced(self, tag: str, info: dict, window: Optional[float] = None) -> bool:
         """True if this staff tag was read on this reader less than admin_debounce_s ago (every read,
         bounced or not, restarts the wait): a tag left on the reader acts once."""
         seen = self.__dict__.setdefault("_admin_seen", {})
         key = (self.registry_id(tag) or self.tag_key(tag), info.get("id") or info.get("name", ""))
         t, last = time.monotonic(), seen.get(key)
         seen[key] = t
-        if last is not None and t - last < float(self.cfg.get("admin_debounce_s", 10) or 0):
+        gap = float(self.cfg.get("admin_debounce_s", 10) or 0) if window is None else window
+        if last is not None and t - last < gap:
             log(f"ADMIN {tag}: again within {t - last:.1f} s on '{info.get('name')}', ignored")
             return True
         return False
@@ -1530,6 +1710,18 @@ class App:
         """A tag was read: choose its language, tell the room, and note it for the web page."""
         reg = info.pop("_registry", None)
         action = getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
+        if self.state == "GAME" and self.games.name == ADMIN:
+            if not self.admin_action(action).startswith("admin:"):
+                self._admin_screen_tag(tag, info, reg)     # the screen's subject, not a command
+                return
+            # a staff tag of this player's own: approves what is pending, else closes the screen.
+            # A fresh read only (away >= 5 s: one lying on the reader re-fires every ~3.5 s)
+            if self._admin_bounced(tag, info, window=5.0):
+                return
+            self._note_tag(tag, info, f"admin {action}")
+            if not self._admin_approve(tag):
+                self._admin_action(action, tag)
+            return
         if not action and (reg or {}).get("action"):
             action = reg["action"]
             area = self.admin_action(action).partition(":")[0]
@@ -2104,7 +2296,7 @@ class App:
         self.renderer.load_idle(self._bg_path(), force=True)
         self._render_idle()
 
-    def enter_game(self, name: Optional[str]) -> None:
+    def enter_game(self, name: Optional[str], opts: Optional[dict] = None) -> None:
         """The screen as an arcade: the video stops, the game (None: the arcade menu) draws over a
         paused backdrop."""
         if self.state != "GAME":
@@ -2117,7 +2309,7 @@ class App:
             except Exception:
                 pass
             self.renderer.load_idle(self._bg_path(), force=True)
-        if not (self.games.start(name) if name else self.games.open_menu()):
+        if not (self.games.start(name, opts) if name else self.games.open_menu()):
             self.leave_game()
 
     def leave_game(self) -> None:
@@ -2623,7 +2815,9 @@ class App:
 
             if et == "client-message":            # script-message from the theme engine or a game
                 args = ev.get("args") or []
-                if not self.games.message(args):
+                if args and args[0] == "admin-set":
+                    self._admin_set(args[1] if len(args) > 1 else "")
+                elif not self.games.message(args):
                     self.themes.message(args)
                 continue
 

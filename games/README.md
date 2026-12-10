@@ -177,6 +177,13 @@ The game says `game-started` and `game-result {...}` (logged now; later: per tag
 Tests: `python3 tools/test_gamemode.py` (no mpv); `python3 tools/e2e_games.py <repo> <empty dir>`
 (real mpv, no display needed).
 
+### The admin screen (admin.lua)
+
+The same pattern for staff: `admin:toggle` opens `games/admin.lua`; the player sends each tag
+read as `script-message admin-card <json>`, the screen answers `admin-set <json>` (pending until a
+staff tag approves it, see STAFF_TAGS.md). `game.release(side, held_s)` in arcade.lua gives it
+long presses (RED held 0.8 s = back).
+
 ### 'Cloud' / personalised content: what it would take
 
 The Python player stays in charge; the game only draws and reads buttons.

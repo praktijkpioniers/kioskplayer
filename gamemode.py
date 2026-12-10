@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 MENU = "menu"                     # games/menu.lua: the arcade's own menu, not a game in the list
+ADMIN = "admin"                   # games/admin.lua: the staff's admin screen (kioskplayer feeds it)
 DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
 
 
@@ -78,13 +79,19 @@ class GameMode:
             self.log(f"GAME menu options not set: {ex!r}")
         return self.start(MENU)
 
-    def start(self, name: str) -> bool:
+    def start(self, name: str, opts: Optional[dict[str, str]] = None) -> bool:
+        """Load games/<name>.lua; opts become script-opts (key=value; no commas in a value)."""
         path = self.dir / f"{name}.lua"
         if not path.is_file():
             self.log(f"GAME {name}: no {path}")
             return False
         if self.active:
             self.stop()
+        for k, v in (opts or {}).items():
+            try:
+                self.ipc.command("change-list", "script-opts", "append", f"{k}={str(v).replace(',', ' ')}")
+            except Exception as ex:
+                self.log(f"GAME {name}: option {k} not set: {ex!r}")
         try:
             self.ipc.command("set_property", "pause", True)
             self.ipc.command("load-script", str(path))
@@ -92,7 +99,7 @@ class GameMode:
             self.log(f"GAME {name} not started: {ex!r}")
             return False
         self.name = name
-        if name != MENU:
+        if name not in (MENU, ADMIN):
             self.last_game = name
         self.leave = False
         self.last_press = time.time()
@@ -162,8 +169,8 @@ class GameMode:
             return False
         now = time.time() if now is None else now
         if self.both_since is not None and now - self.both_since >= 3.0:
-            if self.in_menu:
-                self.log("GAME both buttons held in the menu: leaving")
+            if self.in_menu or self.name == ADMIN:
+                self.log(f"GAME both buttons held in the {self.name}: leaving")
                 return False
             self.log(f"GAME {self.name}: both buttons held, back to the menu")
             return self.open_menu()

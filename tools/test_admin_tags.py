@@ -170,4 +170,58 @@ check("registry power: refused", (h.power_on, h.calls), (True, []))
 h._handle_tag("0000000401", dict(reader, _registry={"lang": "", "fallback": "", "action": "arcade:on"}))
 check("registry arcade: fine", h.state, "GAME")
 
+
+# the admin screen: tags are its subject; a choice is saved only when a staff tag is shown again
+sent = []
+class AdminIpc(Ipc):
+    def command(self, *a): sent.append(a)
+def cards(): return [json.loads(a[2]) for a in sent if a[:2] == ("script-message", "admin-card")]
+m = screen({"admin_tags": {"0000000500": "admin:toggle", "0000000501": "power:toggle"},
+            "rfid_tags": {"0000000600": "de"}, "admin_debounce_s": 10})
+m.renderer.ipc = AdminIpc()
+m.games.last_press = 0
+m.enter_game = lambda name, opts=None: (m.calls.append(f"game {name}"), setattr(m, "state", "GAME"), setattr(m.games, "name", name))
+m.subtitle_lang_prefer = ["nl", "en", "it"]
+m._handle_tag("0000000500", dict(reader))
+check("admin tag: the admin screen", (m.state, m.games.name), ("GAME", "admin"))
+m._handle_tag("0000000600", dict(reader))
+c = cards()[-1]
+check("a visitor's tag: its card, not a language", (m.state, m.chosen, c["lang"], c["registry"]["status"]), ("GAME", [], "de", "off"))
+check("languages offered", [l for l, _ in c["langs"]], ["nl", "en", "de", "fr", "it"])
+m._handle_tag("0000000501", dict(reader))
+check("a power tag on the admin screen: shown, not done", (m.power_on, cards()[-1]["action"]), (True, "power:toggle"))
+m._handle_tag("0000000600", dict(reader))
+m._admin_set(json.dumps({"tag": "0000000600", "lang": "fr"}))
+check("a choice: pending, nothing saved", (cards()[-1]["pending"], m.rfid_tags.get("600")), ("Taal: Français" if "Fran" in kp.mlang.label("fr") else cards()[-1]["pending"], "de"))
+clock[0] += 3
+m._handle_tag("0000000500", dict(reader))
+check("the staff tag lying on the reader does not approve", (m.state, m.rfid_tags.get("600")), ("GAME", "de"))
+clock[0] += 6
+m._handle_tag("0000000500", dict(reader))
+check("shown again (away 5 s): saved, screen stays", (m.state, m.rfid_tags.get("600"), json.loads(kp.CONFIG_PATH.read_text())["rfid_tags"]),
+      ("GAME", "fr", {"0000000600": "fr"}))
+check("said so", cards()[-1]["saved"].startswith("Taal"), True)
+m._admin_set(json.dumps({"tag": "0000000600", "action": "arcade:toggle"}))
+clock[0] += 6
+m._handle_tag("0000000500", dict(reader))
+cfgf = json.loads(kp.CONFIG_PATH.read_text())
+check("a function replaces the language", (cfgf["rfid_tags"], cfgf["admin_tags"].get("0000000600")), ({}, "arcade:toggle"))
+m._admin_set(json.dumps({"tag": "0000000501", "clear": True}))
+m._handle_tag("0000000600", dict(reader, id="r9"))
+clock[0] += 6
+m._handle_tag("0000000500", dict(reader))
+check("another tag read drops the pending choice; the staff tag then closes", (m.state, "0000000501" in json.loads(kp.CONFIG_PATH.read_text())["admin_tags"]), ("IDLE", True))
+m._handle_tag("0000000500", dict(reader, id="r10"))
+m._admin_set(json.dumps({"tag": "0000000600", "clear": True}))
+clock[0] += 61
+kp.time.time = lambda: clock[0]
+m._admin_pending = (clock[0] - 61, m._admin_pending[1])
+m._handle_tag("0000000500", dict(reader, id="r10"))
+check("too late: not saved", ("0000000600" in json.loads(kp.CONFIG_PATH.read_text())["admin_tags"], cards()[-1]["saved"]), (True, "Te laat: niet opgeslagen"))
+m._admin_set(json.dumps({"tag": "0000000600", "lang": "../etc"}))
+check("a bad choice is refused", m._admin_pending, None)
+m.state, m._admin_pending = "IDLE", None
+m._admin_set(json.dumps({"tag": "0000000600", "lang": "nl"}))
+check("no admin screen: nothing pends", m._admin_pending, None)
+
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)

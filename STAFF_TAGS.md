@@ -27,6 +27,7 @@ on the web page's tag list as `admin <action>`.
 | `themes:on` / `off` / `toggle` | seasonal theming (off also ends a forced preview, `themes_force`); shared with the room |
 | `arcade:on` / `off` / `toggle` | the arcade menu (`games` = `arcade:toggle`): right (red) = next game, left (green) = start |
 | `game:<name>` | that game at once |
+| `admin:toggle` | the admin screen (below); only from the player's own `admin_tags` |
 | `power:on` / `off` / `toggle` | the screen off: video and arcade stopped, blanked (in hardware when `blank_mode` can), buttons and visitors' tags ignored, kept in config.json (`power_on`) over a restart. **Only from the player's own `admin_tags`** (see below) |
 
 Theming is saved in config.json and, with `themes_scope: room`, shared with the room the way the web
@@ -39,6 +40,27 @@ The arcade: the staff tag opens a menu of the games (`games` in config.json, tho
 file). Back to the player: the tag again, the menu's last line STOPPEN, `games_timeout_s` (90)
 without a press, both buttons held 3 s in the menu (in a game: back to the menu), or any visitor's
 tag. The arcade is only reachable with a staff tag (or the control port below).
+
+## The admin screen (`admin:toggle`)
+
+Only a tag in the player's own `admin_tags` with `admin:toggle` opens it (the registry can't:
+`admin` is not in `REGISTRY_SAFE`). Drawn by mpv (`games/admin.lua`); the player feeds it.
+
+- Hold any tag to the reader: its card shows the id, what this screen couples it to (a language
+  or a staff function; this screen goes before the registry), what the registry says (looked up,
+  "niet bekend", "niet bereikbaar"), and when it was last seen. A visitor's tag here only shows.
+- Couple it: a language (nl, en, de, fr and the languages this screen has), a staff function
+  (themes, arcade, power, admin), or nothing. A language and a function exclude each other.
+- **The rule: every change waits for the OK, a staff tag shown again** (`admin:*` in this
+  player's own `admin_tags`; a fresh read, away >= 5 s, so one lying on the reader doesn't count;
+  within 60 s). A screen left open only shows things. Reading another tag drops the choice.
+  Later features (the video, subtitles, counts) go through the same pending -> approve -> apply.
+- Buttons: left GREEN = choose, right RED = next, RED held 0.8 s = back (first page: close). The
+  bar at the bottom says what they do now. It closes by itself after `games_timeout_s` (90) without
+  a button or a tag, with a staff tag when nothing is pending, or both buttons held 3 s.
+- Changes are saved in config.json only (`rfid_tags` / `admin_tags`); writing to the registry
+  waits for track's write side (above). An `admin:*` tag itself can't be inspected there (it is the
+  OK key); edit those on the web page.
 
 ## One entry for all sources (and later Home Assistant)
 

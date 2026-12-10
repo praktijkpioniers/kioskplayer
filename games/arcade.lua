@@ -9,7 +9,8 @@
 -- `out` with A.shape / A.text / A.pixels. Shapes of one colour belong in ONE event (much cheaper).
 -- Buttons: the two kiosk buttons, "left" and "right" (keys LEFT/RIGHT, a/l; letters survive remote
 -- desktops). game.keys = { key = function } adds a game's own keys (demo/test). A.held.left/right
--- while down; game.press(side) on each press. Holding is real down/up when the keys send it.
+-- while down; game.press(side) on each press, game.release(side, held_s) when let go (a keypress
+-- without down/up counts as held 0 s). Holding is real down/up when the keys send it.
 -- Attract mode: A.idle() = seconds since the last press (the game decides when the robot plays).
 -- Errors: update/draw/press run under pcall; an error is logged, shown, and the game restarts
 -- (game.reset) instead of the script dying.
@@ -203,13 +204,24 @@ function A.run(game)
     local function button(side)
         return function(e)
             local t = mp.get_time()
-            if e.event == "up" then A.held[side] = false return end
+            if e.event == "up" then
+                A.held[side] = false
+                if game.release then                       -- how long it was held: long presses
+                    local ok, er = pcall(game.release, side, t - held_t[side])
+                    if not ok then fail("release", er) end
+                end
+                return
+            end
             if e.event == "repeat" then return end
             if e.event == "down" then A.held[side], held_t[side] = true, t else nudge[side] = t + 0.15 end
             last_press = t
             if game.press then
                 local ok, er = pcall(game.press, side)
                 if not ok then fail("press", er) end
+            end
+            if e.event ~= "down" and game.release then    -- a keypress without down/up (IPC, some remotes): a short one
+                local ok, er = pcall(game.release, side, 0)
+                if not ok then fail("release", er) end
             end
         end
     end

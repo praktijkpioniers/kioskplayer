@@ -113,6 +113,28 @@ expect("nobody plays for games_timeout_s: back to normal", app.state, "IDLE")
 err = [l for l in (S / "mpv.log").read_text().splitlines() if "Lua error" in l or "[e][" in l and "ipc" not in l]
 expect("no Lua errors", err, [])
 
+# the admin screen (games/admin.lua): a tag's card in, the buttons, a choice out; saved only
+# when a staff tag is shown again
+kp.CONFIG_PATH = S / "config.json"
+app.games.timeout_s = 30.0                       # (3 s above; the approval below waits 5 s)
+app.cfg["admin_tags"] = dict(app.cfg["admin_tags"], **{"0000000209": "admin:toggle"})
+app.admin_tags = app._load_admin_tags(app.cfg)
+app._handle_tag("0000000209", dict(reader, id="a1")); pump(1.0)
+expect("admin tag: the admin screen", (app.state, app.games.name), ("GAME", "admin"))
+app._handle_tag("0000000301", dict(reader, id="a2")); pump(0.6)
+expect("a visitor's tag there: shown, not chosen", (app.state, chosen), ("GAME", ["de"]))
+press(LEFT, 0.3); press(RIGHT, 0.3); press(LEFT, 0.6)      # Taal kiezen, the 2nd language, choose
+expect("the choice waits", (app._admin_pending or (0, None))[1], {"tag": "0000000301", "lang": "en"})
+expect("not saved yet", app.rfid_tags.get("301"), "de")
+pump(5.2)
+app._handle_tag("0000000209", dict(reader, id="a1")); pump(0.6)
+expect("the staff tag again: saved, the screen stays", (app.rfid_tags.get("301"), app.state), ("en", "GAME"))
+app.games.button("play", True); time.sleep(0.9); app.games.button("play", False); pump(0.3)   # red long: back
+app.games.button("play", True); time.sleep(0.9); app.games.button("play", False); pump(0.6)   # red long: close
+expect("red held twice: closed", app.state, "IDLE")
+err = [l for l in (S / "mpv.log").read_text().splitlines() if "Lua error" in l or "[e][" in l and "ipc" not in l]
+expect("no Lua errors (admin)", err, [])
+
 ipc.command("quit"); mpv.wait(5)
 print("FAILED", fails) if fails else print("all ok")
 sys.exit(1 if fails else 0)
