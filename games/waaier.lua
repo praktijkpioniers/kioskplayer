@@ -1,6 +1,7 @@
--- WAAIER: a crosswind stage through the polder. You are the leader of the orange team. Left = 5%
--- less power, right = 5% more (you start at 75% of your threshold, FTP). Where you ride in the
--- bunch your team sorts out; the power, and so your energy, is yours.
+-- WAAIER: a crosswind stage through the polder. You are the leader of the orange team (you start at
+-- 75% of your threshold, FTP). A short press: try to move over (left / right, a bike's width; who
+-- rides there may block you). Holding: left = less power, right = more (5% every 0.3 s).
+-- Your teammates ride upwind of you; the power, and so your energy, is yours.
 -- Wind is everything: the air you meet is the wind plus your own speed (the apparent wind), and
 -- shelter lies downwind behind another rider - straight behind in a headwind, diagonally behind
 -- in a crosswind. The road is only 8 m wide: in a crosswind the echelon (de waaier) fills it and
@@ -16,6 +17,7 @@ local fmt, floor, abs, min, max, sqrt, cos, sin, rad = string.format, math.floor
 local RHO, CDA, MASS, CRR = 1.2, 0.30, 75, 0.004 * 75 * 9.81
 local ROAD = 8                                    -- m wide
 local SX, SY, TOP = 26, 56, 360                   -- px per m along / across, the road's top edge
+local HOLD_S = 0.35                               -- s: shorter = move over, longer = power
 local WPRIME = 18000                              -- J above FTP
 
 -- the stage: sections {length m, wind from (degrees, 0 = straight ahead, 90 = from the left), m/s}
@@ -50,7 +52,7 @@ local function new_race(auto)
     end
     local me = R[1]
     me.ftp = 305
-    G = { auto = auto, riders = R, me = me, pct = 75, t0 = A.now(), state = "race", wind_t = 0, msg = nil, msg_t = 0 }
+    G = { auto = auto, riders = R, me = me, pct = 75, ty = me.y, hold = {}, t0 = A.now(), state = "race", wind_t = 0, msg = nil, msg_t = 0 }
 end
 
 -- the apparent wind (air relative to the rider, road coords: x ahead, y to the right) and shelter
@@ -113,8 +115,11 @@ local function step(dt)
         -- across the road: into the wheel's shelter (downwind of it), teammates upwind of the leader
         local n = sqrt(ax * ax + ay * ay) + 1e-6
         local ty = r.y
+        if r.me and not G.auto then ty = G.ty end               -- where you asked to ride
         local guard = r.team == 1 and not r.me and abs(G.me.x - r.x) < 8 and r.e > 2000
-        if guard then                                   -- a teammate near the leader: upwind AND ahead of him,
+        if r.me and not G.auto then
+            -- yours
+        elseif guard then                               -- a teammate near the leader: upwind AND ahead of him,
             ty = G.me.y - ay / n * 1.1                  -- so he rides in its shadow (against -apparent wind)
         elseif wheel and wheel.x - r.x < 6 then
             ty = wheel.y + ay / n * 1.0
@@ -172,6 +177,13 @@ end
 local function update(dt)
     local t = A.now()
     if G.state == "race" then
+        for _, side in ipairs({ "left", "right" }) do          -- held: power in steps
+            local h = G.hold[side]
+            if h and A.down(side) and t - h.t0 > HOLD_S and t >= h.next then
+                G.pct = max(40, min(150, G.pct + (side == "right" and 5 or -5)))
+                h.next, h.stepped = t + 0.3, true
+            end
+        end
         step(dt)
         local phi, ws = wind_at(G.me.x)
         local kind = wind_name(phi, ws)
@@ -194,69 +206,238 @@ local function update(dt)
     if not G.auto and A.idle() > 60 and G.state == "race" then new_race(true) end
 end
 
--- ── drawing ──
-local function ellipse(x, y, rx, ry)
-    local k = 0.5523
-    return fmt("m %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d b %d %d %d %d %d %d ",
-        x + rx, y, x + rx, y + ry * k, x + rx * k, y + ry, x, y + ry, x - rx * k, y + ry, x - rx, y + ry * k, x - rx, y,
-        x - rx, y - ry * k, x - rx * k, y - ry, x, y - ry, x + rx * k, y - ry, x + rx, y - ry * k, x + rx, y)
+-- ── drawing: a chase view, as in POLDERPRIX ──
+-- The camera rides CAMBACK m behind you, CAMH m up. Metres along the road (z, from the camera) and
+-- across it (right = +) project as sx = W/2 + lateral * F / z, sy = HOR + height-below-camera * F / z.
+-- The polder is flat, so the road needs no hill clipping. The true wind blows from one direction;
+-- the ROAD turns between the sections (that is why the wind changes), so the road bends there and
+-- the horizon slides with your heading.
+local P = require "polderdraw"
+local rect, SPR, new_buckets, sprite, flush = P.rect, P.SPR, P.new_buckets, P.sprite, P.flush
+local F, HOR, CAMH, CAMBACK = 1200, 330, 5, 11
+local SEG, VIEW, TRANS = 4, 420, 80                -- m per road segment, m drawn ahead, m a bend takes
+local RIDER_W = 0.55                               -- m: a rider from behind
+local WINDFROM = 250                               -- the true wind (degrees); the road's heading follows
+
+-- each section's heading: the wind comes from `phi` relative to the road
+local BENDS, d0 = {}, 0
+for k, c in ipairs(COURSE) do
+    d0 = d0 + c[1]
+    local nxt = COURSE[k + 1]
+    if nxt then
+        local dh = ((c[2] - nxt[2]) + 180) % 360 - 180      -- heading change = -(change of relative wind)
+        BENDS[#BENDS + 1] = { at = d0, dh = dh }
+    end
+end
+local function heading_at(s)                     -- degrees, the start heading = 0
+    local h = 0
+    for _, b in ipairs(BENDS) do
+        local f = (s - (b.at - TRANS / 2)) / TRANS
+        if f > 0 then h = h + b.dh * min(1, f) end
+    end
+    return h
+end
+local function kappa_at(s)                       -- curvature, rad per m
+    for _, b in ipairs(BENDS) do
+        if abs(s - b.at) < TRANS / 2 then return rad(b.dh) / TRANS end
+    end
+    return 0
+end
+
+-- a rider from behind, in units of RIDER_W (y up from the road); the legs pump with the cranks
+local function rider_parts(r)
+    local a = r.x / 7.3 * 2 * math.pi
+    local l, rr = 0.35 + 0.22 * (1 + sin(a)), 0.35 + 0.22 * (1 - sin(a))
+    return {
+        { "1A1A1A", { rect(-0.05, 0, 0.1, 1.25),                                   -- the rear wheel
+                      { { -0.34, 1.2 }, { 0.34, 1.2 }, { 0.3, 1.55 }, { -0.3, 1.55 } } } },   -- shorts
+        { "D9A066", { rect(-0.3, l, 0.13, 1.25 - l), rect(0.17, rr, 0.13, 1.25 - rr) } },
+        { r.col, { { { -0.32, 1.5 }, { 0.32, 1.5 }, { 0.45, 2.3 }, { -0.45, 2.3 } },  -- the jersey, arms
+                   rect(-0.5, 1.9, 0.12, 0.42), rect(0.38, 1.9, 0.12, 0.42) } },
+        { "F4F4F4", { P.circle(0, 2.48, 0.24, 10) } },                              -- the helmet
+    }
+end
+
+-- scenery along the stage (metres from the road's centre), the same every race
+local SCEN = {}
+math.randomseed(11)
+for s = 0, FINISH + VIEW, SEG do
+    local r = math.random
+    if s % 24 == 0 then SCEN[#SCEN + 1] = { s = s, k = "populier", x = 10.5, w = 2.2 } end
+    if s % 24 == 12 and floor(s / 600) % 2 == 0 then SCEN[#SCEN + 1] = { s = s, k = "populier", x = -10.5, w = 2.2 } end
+    if s % 40 == 0 then SCEN[#SCEN + 1] = { s = s, k = "hm", x = 5.2, w = 0.15 } end
+    if r() < 0.06 then SCEN[#SCEN + 1] = { s = s, k = "koe", x = (r() < 0.5 and -1 or 1) * (14 + r() * 25), w = 1.6 } end
+    if r() < 0.05 then SCEN[#SCEN + 1] = { s = s, k = "schaap", x = (r() < 0.5 and -1 or 1) * (13 + r() * 20), w = 1.0 } end
+    if s % 240 == 120 then SCEN[#SCEN + 1] = { s = s, k = "molen", x = (r() < 0.5 and -1 or 1) * (40 + r() * 40), w = 7 } end
+    if s % 160 == 80 then SCEN[#SCEN + 1] = { s = s, k = "wilg", x = (r() < 0.5 and -1 or 1) * (16 + r() * 10), w = 3.5 } end
+end
+math.randomseed(os.time())
+
+-- measuring (script-message waaier-skip <layer>): leave one layer out
+local SKIP = {}
+mp.register_script_message("waaier-skip", function(k) SKIP = {}; if k and k ~= "" then SKIP[k] = true end end)
+
+local HORIZON
+local function quad(b, xa1, xb1, y1, xa2, xb2, y2)
+    b[#b + 1] = fmt("m %d %d l %d %d %d %d %d %d ", xa1, y1, xb1, y1, xb2, y2, xa2, y2)
 end
 
 local function draw(out)
     local t = A.now()
     local me = G.me
-    local cam = me.x
-    local function px(x) return W / 2 - 200 + (x - cam) * SX end
-    local function py(y) return TOP + y * SY end
-    -- grass, the road, its edges, metre stripes that move
-    out[#out + 1] = A.shape("6FAF3C", A.rect(0, 200, W, 760))
-    out[#out + 1] = A.shape("4A86B8", A.rect(0, TOP - 90, W, 26))          -- a ditch
-    out[#out + 1] = A.shape("4A86B8", A.rect(0, TOP + ROAD * SY + 64, W, 26))
-    out[#out + 1] = A.shape("6A6A6A", A.rect(0, TOP, W, ROAD * SY))
-    local lines = {}
-    local off = (cam * SX) % 120
-    for x = -off, W, 120 do lines[#lines + 1] = A.rect(x, TOP + ROAD * SY / 2 - 3, 60, 6) end
-    lines[#lines + 1] = A.rect(0, TOP + 4, W, 5) .. A.rect(0, TOP + ROAD * SY - 9, W, 5)
-    out[#out + 1] = A.shape("E8E8E8", table.concat(lines))
-    -- the finish line
-    if FINISH - cam < 80 then
-        local fx = px(FINISH)
-        local sq = {}
-        for k = 0, ROAD * SY / 28 do sq[#sq + 1] = A.rect(fx + (k % 2) * 14, TOP + k * 28, 14, 14) .. A.rect(fx + ((k + 1) % 2) * 14, TOP + k * 28 + 14, 14, 14) end
-        out[#out + 1] = A.shape("FFFFFF", table.concat(sq))
-    end
-    -- wind streaks: the air's own flow over the land
+    local camz = me.x - CAMBACK
+    G.camy = (G.camy or 0) + ((me.y - ROAD / 2) * 0.6 - (G.camy or 0)) * 0.05
+    local head = heading_at(me.x)
     local phi, ws = wind_at(me.x)
-    local fx, fy = -cos(rad(phi)), sin(rad(phi))
-    local st = {}
-    for k = 0, 40 do
-        local u = (k * 137.5 + t * ws * 40) % 2400 - 240
-        local v = (k * 71.3) % 700 + 220
-        local x0, y0 = (u * fx + (k * 211) % W) % (W + 200) - 100, (v + u * fy * 0.5) % 760 + 200
-        st[#st + 1] = fmt("m %d %d l %d %d %d %d %d %d ", x0, y0, x0 + fx * ws * 9, y0 + fy * ws * 9, x0 + fx * ws * 9 + 2, y0 + fy * ws * 9 + 2, x0 + 2, y0 + 2)
+
+    -- sky, the far horizon (slides with the heading)
+    out[#out + 1] = A.shape("6FA8DC", A.rect(0, 0, W, 200))
+    out[#out + 1] = A.shape("9CC4E6", A.rect(0, 200, W, 70))
+    out[#out + 1] = A.shape("CFE3F0", A.rect(0, 270, W, HOR - 270))
+    HORIZON = HORIZON or P.horizon_path()
+    local off = floor(head * W / 90 + me.x * 0.3) % W
+    out[#out + 1] = A.shape("6F8A7A", HORIZON, -off, HOR - 58)
+    out[#out + 1] = A.shape("6F8A7A", HORIZON, W - off, HOR - 58)
+    out[#out + 1] = A.shape("6FAF3C", A.rect(0, HOR, W, H - HOR))
+
+    -- the road, segment by segment from the bottom of the screen to VIEW m ahead
+    local z0 = CAMH * F / (H + 20 - HOR)
+    local cx, slope = 0, 0                       -- the road's centre (m, across) and its direction
+    local zs, xs = { z0 }, { 0 }
+    local B = { gd = {}, wa = {}, rl = {}, rd = {}, ln = {}, fin = {} }
+    local z = z0
+    local s = camz + z
+    while z < VIEW do
+        local s2 = (floor(s / SEG) + 1) * SEG
+        local z2 = s2 - camz
+        local k = kappa_at(s)
+        local cx2 = cx + slope * (z2 - z) + k * (z2 - z) ^ 2 / 2
+        slope = slope + k * (z2 - z)
+        local a1, a2 = F / z, F / z2
+        local X1, X2 = W / 2 + (cx - G.camy) * a1, W / 2 + (cx2 - G.camy) * a2
+        local Y1, Y2 = HOR + CAMH * a1, HOR + CAMH * a2
+        local stripe = floor(s2 / 12) % 2 == 0
+        if stripe then B.gd[#B.gd + 1] = fmt("m 0 %d l %d %d %d %d 0 %d ", Y2, W, Y2, W, Y1, Y1) end
+        quad(B.wa, X1 - 8 * a1, X1 - 6.8 * a1, Y1, X2 - 8 * a2, X2 - 6.8 * a2, Y2)          -- the ditches
+        quad(B.wa, X1 + 6.8 * a1, X1 + 8 * a1, Y1, X2 + 6.8 * a2, X2 + 8 * a2, Y2)
+        quad(stripe and B.rl or B.rd, X1 - 4 * a1, X1 + 4 * a1, Y1, X2 - 4 * a2, X2 + 4 * a2, Y2)
+        quad(B.ln, X1 - 3.85 * a1, X1 - 3.7 * a1, Y1, X2 - 3.85 * a2, X2 - 3.7 * a2, Y2)    -- edge lines
+        quad(B.ln, X1 + 3.7 * a1, X1 + 3.85 * a1, Y1, X2 + 3.7 * a2, X2 + 3.85 * a2, Y2)
+        if floor(s2 / SEG) % 3 == 0 then quad(B.ln, X1 - 0.06 * a1, X1 + 0.06 * a1, Y1, X2 - 0.06 * a2, X2 + 0.06 * a2, Y2) end
+        if s < FINISH and s2 >= FINISH then
+            for q = 0, 15 do
+                local u = -4 + q * 0.5
+                if q % 2 == 0 then quad(B.fin, X2 + u * a2, X2 + (u + 0.5) * a2, Y2 + 0.5 * a2 * 0.4, X2 + u * a2, X2 + (u + 0.5) * a2, Y2) end
+            end
+        end
+        z, s, cx = z2, s2, cx2
+        zs[#zs + 1], xs[#xs + 1] = z, cx
     end
-    out[#out + 1] = A.shape("FFFFFF", table.concat(st), 0, 0, 170)
-    -- the riders: one event per colour (bike + body), helmets, our ring
-    local by, bikes, helmets = {}, {}, {}
-    for _, r in ipairs(G.riders) do
-        local x, y = px(r.x), py(r.y)
-        if x > -40 and x < W + 40 then
-            by[r.col] = (by[r.col] or "") .. ellipse(x, y, 22, 13)
-            bikes[#bikes + 1] = A.rect(x - 34, y - 2, 68, 4)
-            helmets[#helmets + 1] = A.circle(x + 12, y, 7)
-            A.objects = A.objects + 1
+    for _, o in ipairs({ { "64A034", B.gd }, { "4A86B8", B.wa }, { "707070", B.rl }, { "6A6A6A", B.rd }, { "F4F4F4", B.ln }, { "101010", B.fin } }) do
+        if #o[2] > 0 and not SKIP.road then out[#out + 1] = A.shape(o[1], table.concat(o[2])) end
+    end
+    -- where the road's centre is at distance z (between the segment ends)
+    local seg_n = #zs
+    local function centre(zz)
+        if zz <= z0 then return 0 end
+        local k = min(seg_n - 1, max(1, floor((zz + camz) / SEG) - floor((z0 + camz) / SEG) + 1))
+        local f = (zz - zs[k]) / max(0.01, zs[k + 1] - zs[k])
+        return xs[k] + (xs[k + 1] - xs[k]) * f
+    end
+    local function project(zz, lat, h)           -- lat: m across from the road's centre; h: m up
+        local a = F / zz
+        return W / 2 + (centre(zz) + lat - G.camy) * a, HOR + (CAMH - (h or 0)) * a, a
+    end
+
+    -- scenery, far to near
+    local bk = new_buckets()
+    local molen = P.molen_parts(t)
+    for i = #SCEN, 1, -1 do
+        local sc = SCEN[i]
+        local zz = sc.s - camz
+        if zz > 2 and zz < VIEW then
+            local sx, sy, a = project(zz, sc.x)
+            sprite(bk, SPR[sc.k] and SPR[sc.k].parts or molen, sx, sy, sc.w * a, H)
         end
     end
-    out[#out + 1] = A.shape("FFD828", A.circle(px(me.x), py(me.y), 32), 0, 0, 60)     -- you, underneath
-    out[#out + 1] = A.shape("202020", table.concat(bikes))
-    for col, p in pairs(by) do out[#out + 1] = A.shape(col, p) end
-    out[#out + 1] = A.shape("F4F4F4", table.concat(helmets))
-    if me.sh and me.sh > 0.1 then
-        out[#out + 1] = A.text(px(me.x), py(me.y) - 52, 5, 28, "A0FFA0", fmt("uit de wind %d%%", floor(me.sh * 100 + 0.5)))
+    if not SKIP.scen then flush(out, bk) end
+
+    -- wind shadow: where the air is calm behind each rider (downwind of the apparent wind)
+    local sh = {}
+    for _, r in ipairs(G.riders) do
+        local zz = r.x - camz
+        if zz > CAMBACK - 2.5 and zz < 70 then
+            local ax, ay = apparent(r)
+            local n = sqrt(ax * ax + ay * ay) + 1e-6
+            local ux, uy = ax / n, ay / n
+            local px, py = -uy * 0.3, ux * 0.3       -- across the wind, half a shadow wide
+            local function g(dz, dy) local x, y = project(zz + dz, r.y - ROAD / 2 + dy); return x, y end
+            local x1, y1 = g(px + 0.3 * ux, py + 0.3 * uy)
+            local x2, y2 = g(-px + 0.3 * ux, -py + 0.3 * uy)
+            local x3, y3 = g(-px * 0.4 + 3.5 * ux, -py * 0.4 + 3.5 * uy)
+            local x4, y4 = g(px * 0.4 + 3.5 * ux, py * 0.4 + 3.5 * uy)
+            if zz + 3.5 * ux > CAMBACK - 4 then sh[#sh + 1] = fmt("m %d %d l %d %d %d %d %d %d ", x1, y1, x2, y2, x3, y3, x4, y4) end
+        end
+    end
+    if #sh > 0 and not SKIP.shadow then out[#out + 1] = A.shape("30383C", table.concat(sh), 0, 0, 150) end
+
+    -- wind streaks: bits of air carried over the land by the true wind
+    G.air = G.air or {}
+    local dt = min(0.1, t - (G.air_t or t)); G.air_t = t
+    local fx, fy = -cos(rad(phi)) * ws, sin(rad(phi)) * ws          -- the air's flow, road coords
+    local st = {}
+    for k = 1, 50 do
+        local p = G.air[k]
+        if not p or p.z - camz < 4 or p.z - camz > 90 or abs(p.y) > 30 then
+            p = { z = camz + 6 + math.random() * 84, y = (math.random() - 0.5) * 60, h = 0.4 + math.random() * 3 }
+            G.air[k] = p
+        end
+        p.z, p.y = p.z + fx * dt, p.y + fy * dt
+        local zz = p.z - camz
+        local x1, y1 = project(zz, p.y, p.h)
+        local x2, y2 = project(zz + fx * 0.12, p.y + fy * 0.12, p.h)
+        st[#st + 1] = fmt("m %d %d l %d %d %d %d %d %d ", x1, y1, x2, y2, x2, y2 + 2, x1, y1 + 2)
+    end
+    if not SKIP.air then out[#out + 1] = A.shape("FFFFFF", table.concat(st), 0, 0, 120) end
+
+    -- the riders. Colour buckets would draw a far rider's helmet over a near rider's jersey, so each
+    -- rider goes one layer above the highest farther rider it overlaps on screen; a layer's riders
+    -- never overlap, and the layers are drawn far to near (as many as the deepest stack, not 20)
+    local order = {}
+    for _, r in ipairs(G.riders) do
+        local zz = r.x - camz
+        if zz > CAMBACK - 2.5 and zz < VIEW then order[#order + 1] = r end
+    end
+    table.sort(order, function(a, b) return a.x > b.x end)
+    local placed, layers = {}, {}
+    local mx, my, mpx
+    for _, r in ipairs(order) do
+        local sx, sy, a = project(r.x - camz, r.y - ROAD / 2)
+        local px = RIDER_W * a
+        local box = { sx - px * 0.5, sy - px * 2.75, sx + px * 0.5, sy }
+        local L = 1
+        for _, o in ipairs(placed) do
+            local b = o.box
+            if o.L >= L and box[1] < b[3] and b[1] < box[3] and box[2] < b[4] and b[2] < box[4] then L = o.L + 1 end
+        end
+        placed[#placed + 1] = { box = box, L = L }
+        layers[L] = layers[L] or new_buckets()
+        sprite(layers[L], rider_parts(r), sx, sy, px, H)
+        if r == me then mx, my, mpx = sx, sy, px end
+    end
+    if SKIP.riders then return end
+    for _, l in ipairs(layers) do flush(out, l) end
+    if mx then                                   -- you: a yellow arrow over your head
+        local ty = my - mpx * 2.9 - 10 + sin(t * 5) * 4
+        out[#out + 1] = A.shape("FFD828", fmt("m %d %d l %d %d l %d %d ", mx - 18, ty - 26, mx + 18, ty - 26, mx, ty))
+        if me.sh and me.sh > 0.1 then
+            out[#out + 1] = A.text(mx, ty - 50, 5, 30, "A0FFA0", fmt("uit de wind %d%%", floor(me.sh * 100 + 0.5)))
+        end
     end
 
     -- top: the stage, its wind sections and where everyone is
-    out[#out + 1] = A.shape("102030", A.rect(0, 0, W, 190))
+    if SKIP.hud then return end
+    out[#out + 1] = A.shape("102030", A.rect(0, 0, W, 150), 0, 0, 110)
     local L, R0 = 120, W - 420
     local d = 0
     for _, c in ipairs(COURSE) do
@@ -274,8 +455,8 @@ local function draw(out)
     -- the wind compass, relative to the road (the road runs to the right)
     local cx, cy = W - 230, 95
     out[#out + 1] = A.shape("1E3A55", A.circle(cx, cy, 70))
-    out[#out + 1] = A.shape("6A6A6A", A.rect(cx - 70, cy - 8, 140, 16))
-    local ax, ay = fx * 55, fy * 55
+    out[#out + 1] = A.shape("6A6A6A", A.rect(cx - 8, cy - 70, 16, 140))
+    local ax, ay = sin(rad(phi)) * 55, cos(rad(phi)) * 55        -- the air's flow on screen: right = +x, ahead = up
     out[#out + 1] = A.shape("FFFFFF", fmt("m %d %d l %d %d l %d %d l %d %d ", cx - ax - ay * 0.12, cy - ay + ax * 0.12, cx + ax, cy + ay,
         cx - ax + ay * 0.12, cy - ay - ax * 0.12, cx - ax * 0.6, cy - ay * 0.6))
     local kind, kmh = wind_name(phi, ws)
@@ -283,7 +464,7 @@ local function draw(out)
     out[#out + 1] = A.text(cx + 90, cy + 20, 4, 30, "FFFFFF", kmh .. " km/u")
 
     -- bottom: power, energy, speed, place
-    out[#out + 1] = A.shape("102030", A.rect(0, 960, W, 120))
+    out[#out + 1] = A.shape("102030", A.rect(0, 960, W, 120), 0, 0, 60)
     out[#out + 1] = A.text(40, 1010, 4, 34, "FFFFFF", "VERMOGEN")
     out[#out + 1] = A.text(260, 1010, 4, 60, G.pct > 100 and "FF9050" or "FFD828", fmt("%d%%", G.pct))
     out[#out + 1] = A.text(420, 1010, 4, 30, "C8C8D8", fmt("%d W", floor(me.P)))
@@ -293,9 +474,9 @@ local function draw(out)
     out[#out + 1] = A.shape(ef < 0.2 and "E04040" or "40C060", A.rect(780, 990, floor(400 * ef), 40))
     out[#out + 1] = A.text(1240, 1010, 4, 40, "FFFFFF", fmt("%d km/u", floor(me.v * 3.6)))
     out[#out + 1] = A.text(W - 40, 1010, 6, 44, "FFD828", fmt("PLEK %d / %d", place_of(me), #G.riders))
-    out[#out + 1] = A.text(W / 2, 230, 5, 30, "FFFFFF", "LINKS: minder vermogen   RECHTS: meer")
+    out[#out + 1] = A.text(W / 2, 180, 5, 30, "FFFFFF", "KORT: opzij   VASTHOUDEN: links minder, rechts meer vermogen")
     if G.msg and t < G.msg_t then out[#out + 1] = A.text(W / 2, 300, 5, 56, "FFD828", G.msg) end
-    if G.auto then A.attract_text(out, 900) ; out[#out + 1] = A.text(W / 2, 170, 5, 40, "FFD828", "WAAIER - een etappe door de polder") end
+    if G.auto then A.attract_text(out, 900) ; out[#out + 1] = A.text(W / 2, 250, 5, 44, "FFD828", "WAAIER - een etappe door de polder") end
     if G.state == "over" and not G.auto then
         out[#out + 1] = A.shape("000000", A.rect(560, 250, 800, 600), 0, 0, 80)
         out[#out + 1] = A.text(W / 2, 320, 5, 90, "FFD828", G.place == 1 and "ETAPPEWINST!" or ("PLEK " .. G.place))
@@ -310,8 +491,15 @@ end
 
 local function press(side)
     if G.auto or (G.state == "over" and A.now() - G.over_t > 1.5) then new_race(false); return end
-    if G.state == "race" then G.pct = max(40, min(150, G.pct + (side == "right" and 5 or -5))) end
+    G.hold[side] = { t0 = A.now(), next = A.now() + HOLD_S, stepped = false }
 end
 
-A.run{ name = "waaier", update = update, draw = draw, press = press, backdrop = "101820",
+local function release(side, held_s)
+    local h = G.hold[side]
+    G.hold[side] = nil
+    if not h or G.state ~= "race" or G.auto or h.stepped or held_s >= HOLD_S then return end
+    G.ty = max(0.4, min(ROAD - 0.4, G.ty + (side == "right" and 0.9 or -0.9)))   -- a short press: move over
+end
+
+A.run{ name = "waaier", update = update, draw = draw, press = press, release = release, backdrop = false,
        reset = function() new_race(true) end }

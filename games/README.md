@@ -93,10 +93,14 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   screen or so near they would be thousands of px (that one thing cost 60-850 ms a frame on a real
   display; headless it hides). borg display: ~4 ms draw, 60 fps. `script-message polderprix-skip
   sky|road|grass|sprites` leaves a layer out, to measure.
-- `waaier.lua` - WAAIER: a crosswind stage, seen from above. Left / right = 5% less / more power
-  (start 75% FTP); your team places you. Apparent wind (wind + own speed), shelter downwind behind
-  a rider (diagonal in a crosswind), an 8 m road the echelon has to fit on, an energy reserve (W')
-  above FTP; 4 teams of 5 that follow wheels, take turns, attack in crosswinds, sprint. ~0.7 ms.
+- `waaier.lua` - WAAIER: a crosswind stage in the POLDERPRIX chase view. Short press = try to move
+  over (a bike's width), hold = power (left less, right more; start 75% FTP). Apparent wind (wind +
+  own speed), shelter downwind behind a rider (diagonal in a crosswind; drawn as shadows on the road),
+  an 8 m road the echelon has to fit on, an energy reserve (W') above FTP; 4 teams of 5 that follow
+  wheels, take turns, attack in crosswinds, sprint. The true wind is fixed: the ROAD turns between
+  sections, so it bends there and the horizon slides. Riders are drawn in overlap layers (colour
+  buckets per layer, layers far to near): correct occlusion at ~25 events instead of ~75.
+- `polderdraw.lua` - the scenery sprites, colour-bucketed sprite drawing and horizon both polder games share.
 - `arcade.lua` - what they share: the screen, the two buttons, the meter, errors caught.
 
 Each plays itself when nobody touches it (attract mode, "DRUK OP EEN KNOP"); any button
