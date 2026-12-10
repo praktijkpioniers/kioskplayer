@@ -281,8 +281,40 @@ local function kappa_at(s)                       -- curvature, rad per m
     return 0
 end
 
--- a rider from behind, in units of RIDER_W (y up from the road); the legs pump with the cranks
+-- a rider from behind. The traced art (games/waaier_rider.lua, tools/trace_sprites.py from the
+-- rider pictures: frames of the pedal stroke, jerseys as {"team", brightness}) when it is there;
+-- else drawn here. Both in units of the rider's width (y up from the road).
+local ART = (function()
+    local ok, art = pcall(require, "waaier_rider")
+    if not ok or type(art) ~= "table" or #art == 0 then return nil end
+    local function shade(hex, f)                 -- the team's colour at this brightness
+        local c = {}
+        for i = 1, 5, 2 do c[#c + 1] = fmt("%02X", max(0, min(255, floor(tonumber(hex:sub(i, i + 1), 16) * f + 0.5)))) end
+        return table.concat(c)
+    end
+    local byteam = {}                            -- [team colour][frame] = parts, built once
+    for _, team in ipairs(TEAMS) do
+        local frames = {}
+        for k, fr in ipairs(art) do
+            local parts = {}
+            for _, part in ipairs(fr) do
+                local col = part[1]
+                parts[#parts + 1] = { type(col) == "table" and shade(team[2], col[2]) or col, part[2] }
+            end
+            frames[k] = parts
+        end
+        byteam[team[2]] = frames
+    end
+    return { byteam = byteam, n = #art, tall = 1 / art[1].aspect }
+end)()
+local RIDER_TALL = ART and ART.tall or 2.75       -- the rider's height, in widths
+if ART then RIDER_W = 0.62 end                   -- (the art's width includes the elbows)
+
 local function rider_parts(r)
+    local a = r.x / 7.3 * 2 * math.pi
+    if ART then
+        return ART.byteam[r.col][floor(a / (2 * math.pi) * ART.n) % ART.n + 1]
+    end
     local a = r.x / 7.3 * 2 * math.pi
     local l, rr = 0.35 + 0.22 * (1 + sin(a)), 0.35 + 0.22 * (1 - sin(a))
     return {
@@ -482,7 +514,7 @@ local function draw(out)
     for _, r in ipairs(order) do
         local sx, sy, a = project(r.x - camz, r.y - ROAD / 2)
         local px = RIDER_W * a
-        local box = { sx - px * 0.5, sy - px * 2.75, sx + px * 0.5, sy }
+        local box = { sx - px * 0.5, sy - px * RIDER_TALL, sx + px * 0.5, sy }
         local L = 1
         for _, o in ipairs(placed) do
             local b = o.box
@@ -496,7 +528,7 @@ local function draw(out)
     if SKIP.riders then return end
     for _, l in ipairs(layers) do flush(out, l) end
     if mx then                                   -- you: a yellow arrow over your head
-        local ty = my - mpx * 2.9 - 10 + sin(t * 5) * 4
+        local ty = my - mpx * (RIDER_TALL + 0.15) - 10 + sin(t * 5) * 4
         out[#out + 1] = A.shape("FFD828", fmt("m %d %d l %d %d l %d %d ", mx - 18, ty - 26, mx + 18, ty - 26, mx, ty))
         if me.sh and me.sh > 0.1 then
             out[#out + 1] = A.text(mx, ty - 50, 5, 30, "A0FFA0", fmt("uit de wind %d%%", floor(me.sh * 100 + 0.5)))
