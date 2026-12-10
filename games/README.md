@@ -34,12 +34,13 @@ on its own; the controller makes it richer (finer, faster, more at once), never 
   move over, hold = power. POLDERPRIX: hold = steer, both = brake.
 - **Say what the buttons do, on screen, in the mode you are in** (green/red hints with two
   buttons; the controller's own labels with one). Switching mid-game must just work.
-- **Exception: controller games** (user, same day). Some games may assume a controller: the techno
-  generator (pads, notes, pitch, tempo) and possibly future ones. They declare it (`needs =
-  "controller"`); the arcade menu shows them only while a controller is connected (with two
-  buttons: not listed at all, no dead entries). If the controller goes away mid-game, the game
-  pauses with "sluit de controller aan" and drops back to the menu after the usual timeout.
-- Everything else: two buttons complete, the controller an extra. When in doubt, two buttons.
+- **Controller-first games, never controller-only** (user, same day). A game may be designed for
+  the controller (the techno generator: pads, notes, pitch, tempo) - but it ALWAYS has a two-button
+  fallback, however clumsy or limited: not every player has a controller attached. The menu lists
+  every game everywhere. Fallback example, techno: left = next part (kick, hats, bass, lead, tempo),
+  right = change it (next pattern / note), hold right = one level deeper, both = break. It may only
+  play preset patterns with two buttons - limited is fine, absent is not.
+- If the controller goes away mid-game, the game carries on in its two-button mode.
 
 ## First: proof-of-concept games
 
