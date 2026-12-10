@@ -17,6 +17,7 @@ games_keys ({"subtitle": "LEFT", "play": "RIGHT"}: which button is which).
 from __future__ import annotations
 
 import json
+import struct
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -25,6 +26,42 @@ MENU = "menu"                     # games/menu.lua: the arcade's own menu, not a
 # games that use both buttons together (polderprix: brake) need them held longer to go back
 HOLD_BACK_S = {"polderprix": 6.0}
 ADMIN = "admin"                   # games/admin.lua: the staff's admin screen (kioskplayer feeds it)
+# games whose interface really needs a game controller (the design rule, games/README.md): left
+# out of the menu on a player without one. The rest work on the two buttons, a controller enriches.
+NEEDS_CONTROLLER: set[str] = set()
+BTN_GAMEPAD = 0x130                  # linux/input-event-codes.h: BTN_SOUTH, the first gamepad button
+
+
+def controllers(text: Optional[str] = None) -> list[str]:
+    """The game controllers attached now, USB or Bluetooth (their names), from
+    /proc/bus/input/devices: a joystick handler (jsN), or a device with gamepad buttons. No mpv,
+    no udev rules, no by-id links (Bluetooth devices have none)."""
+    if text is None:
+        try:
+            text = Path("/proc/bus/input/devices").read_text(errors="replace")
+        except OSError:
+            return []
+    word = struct.calcsize("P") * 8          # the KEY bitmap's words are the kernel's longs
+    found = []
+    for block in text.split("\n\n"):
+        name, handlers, keys = "", "", ""
+        for line in block.splitlines():
+            if line.startswith("N: Name="):
+                name = line[8:].strip().strip('"')
+            elif line.startswith("H: Handlers="):
+                handlers = line[12:]
+            elif line.startswith("B: KEY="):
+                keys = line[7:].strip()
+        pad = any(h.startswith("js") for h in handlers.split())
+        if not pad and keys:
+            words = keys.split()
+            i = len(words) - 1 - BTN_GAMEPAD // word      # words are printed highest first
+            pad = 0 <= i < len(words) and bool(int(words[i], 16) >> (BTN_GAMEPAD % word) & 1)
+        if pad and name:
+            found.append(name)
+    return found
+
+
 DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "waaier", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
 
 
@@ -55,7 +92,8 @@ class GameMode:
         return self.name is not None
 
     def available(self) -> list[str]:
-        return [g for g in self.games if (self.dir / f"{g}.lua").is_file()]
+        pad = bool(controllers()) if any(g in NEEDS_CONTROLLER for g in self.games) else True
+        return [g for g in self.games if (self.dir / f"{g}.lua").is_file() and (pad or g not in NEEDS_CONTROLLER)]
 
     def next_name(self) -> Optional[str]:
         """The game after the one running (None after the last: games off)."""
@@ -90,7 +128,9 @@ class GameMode:
             return False
         if self.active:
             self.stop()
-        for k, v in (opts or {}).items():
+        opts = dict(opts or {})
+        opts.setdefault("arcade-pad", str(len(controllers())))      # arcade.lua: A.has_pad()
+        for k, v in opts.items():
             try:
                 self.ipc.command("change-list", "script-opts", "append", f"{k}={str(v).replace(',', ' ')}")
             except Exception as ex:
@@ -154,6 +194,18 @@ class GameMode:
                 data = json.loads(str(args[1]))
             except ValueError:
                 data = args[1]
+        if kind == "game-active":                # a controller in use: someone is playing (no log line)
+            self.last_press = time.time()
+            return True
+        if kind == "game-back":                  # the controller's Back/Start: a game -> the menu -> out
+            self.last_press = time.time()
+            if self.in_menu or self.name == ADMIN:
+                self.log(f"GAME {self.name}: controller back, leaving")
+                self.leave = True
+            else:
+                self.log(f"GAME {self.name}: controller back, to the menu")
+                self.open_menu()
+            return True
         if kind == "game-pick":                  # the menu: a game, or "" = leave the arcade
             pick = str(data or "").strip()
             if pick and pick in self.available():

@@ -64,6 +64,18 @@ function game.press(side)
     end
 end
 
+-- a controller: up/down move, A (or Start) chooses; Back leaves (arcade.lua's default)
+function game.pad(name, ev)
+    if ev == "up" or chosen then return chosen ~= nil end
+    if name == "dpad_up" or name == "left_stick_up" then sel = (sel - 2) % STOP + 1; return true end
+    if name == "dpad_down" or name == "left_stick_down" then sel = sel % STOP + 1; return true end
+    if name == "action_down" or name == "start" then
+        chosen, chosen_t = sel, A.now()
+        A.sound("bonus")
+        return true
+    end
+end
+
 function game.update(dt)
     -- a short flash on the chosen line, then hand it to the player
     if chosen and A.now() - chosen_t > 0.35 then
@@ -99,6 +111,12 @@ function game.draw(out)
     if first > 1 then out[#out + 1] = A.text(W / 2, TOP - 30, 5, 30, "7878A0", "▲") end
     if first + VISIBLE - 1 < STOP then out[#out + 1] = A.text(W / 2, TOP + VISIBLE * ROW - 10, 5, 30, "7878A0", "▼") end
 
+    -- a controller: its own labels (SDL's layout: A at the bottom of the four)
+    if A.has_pad() then
+        out[#out + 1] = A.text(W / 2, H - 70, 5, 36, "E0E0F0", "▲▼  kiezen      A  starten      BACK  stoppen")
+        out[#out + 1] = A.text(W / 2, H - 25, 5, 24, "7878A0", "in een spel: BACK = terug naar dit menu")
+        return
+    end
     -- the kiosk's buttons: left is green, right is red
     out[#out + 1] = A.shape("30C040", A.circle(W / 2 - 420, H - 70, 26))
     out[#out + 1] = A.text(W / 2 - 380, H - 70, 4, 40, "60F070", "GROEN: starten")

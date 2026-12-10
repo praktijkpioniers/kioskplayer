@@ -509,7 +509,8 @@ local function draw(out)
     out[#out + 1] = A.shape(ef < 0.2 and "E04040" or "40C060", A.rect(780, 990, floor(400 * ef), 40))
     out[#out + 1] = A.text(1240, 1010, 4, 40, "FFFFFF", fmt("%d km/u", floor(me.v * 3.6)))
     out[#out + 1] = A.text(W - 40, 1010, 6, 44, "FFD828", fmt("PLEK %d / %d", place_of(me), #G.riders))
-    out[#out + 1] = A.text(W / 2, 180, 5, 30, "FFFFFF", "KORT: opzij   VASTHOUDEN: links minder, rechts meer vermogen")
+    out[#out + 1] = A.text(W / 2, 180, 5, 30, "FFFFFF", A.has_pad() and "PIJLTJES of SCHOUDERS - kort: opzij   vasthouden: links minder, rechts meer vermogen"
+        or "KORT: opzij   VASTHOUDEN: links minder, rechts meer vermogen")
     if G.msg and t < G.msg_t then out[#out + 1] = A.text(W / 2, 300, 5, 56, "FFD828", G.msg) end
     if G.auto then A.attract_text(out, 900) ; out[#out + 1] = A.text(W / 2, 250, 5, 44, "FFD828", "WAAIER - een etappe door de polder") end
     if G.state == "over" and not G.auto then

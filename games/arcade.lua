@@ -11,6 +11,15 @@
 -- desktops). game.keys = { key = function } adds a game's own keys (demo/test). A.held.left/right
 -- while down; game.press(side) on each press, game.release(side, held_s) when let go (a keypress
 -- without down/up counts as held 0 s). Holding is real down/up when the keys send it.
+-- Game controllers (mpv --input-gamepad: SDL, hot-plug, one layout for most pads; the design rule
+-- in README: every game works on the two buttons, a controller enriches): the D-pad, left stick,
+-- shoulders and triggers ARE the two buttons (left side = left, right side = right), so every game
+-- plays with a pad as it is. game.pad(name, event) gets every pad button first ("action_down" = A,
+-- "dpad_up", "left_stick_left", "start", ...: mpv's GAMEPAD_ name in lower case; event "down" /
+-- "up" / "press"); return true = handled, else the default: two-button sides, Back/Start/Menu =
+-- back (script-message game-back: a game -> the menu -> out). A.pad[name] = held; A.has_pad() =
+-- a controller is attached (the player says so, arcade-pad) or one was used. Pad use reports
+-- game-active (at most every 10 s) so the arcade doesn't time out under a pad-only player.
 -- Attract mode: A.idle() = seconds since the last press (the game decides when the robot plays).
 -- Errors: update/draw/press run under pcall; an error is logged, shown, and the game restarts
 -- (game.reset) instead of the script dying.
@@ -23,7 +32,7 @@ local mp = require "mp"
 local msg = require "mp.msg"
 local utils = require "mp.utils"
 
-local A = { W = 1920, H = 1080, held = { left = false, right = false } }
+local A = { W = 1920, H = 1080, held = { left = false, right = false }, pad = {} }
 
 local ov = mp.create_osd_overlay("ass-events")
 ov.res_x, ov.res_y = A.W, A.H
@@ -40,6 +49,8 @@ function A.down(side)
     local t = mp.get_time()
     return (A.held[side] and t - held_t[side] < HOLD_MAX) or nudge[side] > t
 end
+local pad_seen = (tonumber(mp.get_opt("arcade-pad") or "") or 0) > 0 and 0 or -1e9
+function A.has_pad() return pad_seen > -1e9 end
 function A.dir() return (A.down("right") and 1 or 0) - (A.down("left") and 1 or 0) end
 
 -- ── drawing helpers (paths are strings; concatenate many into one shape) ──
@@ -233,6 +244,39 @@ function A.run(game)
     end
     for _, k in ipairs({ "LEFT", "a" }) do bind(k, p .. "left-" .. k, button("left"), { complex = true }) end
     for _, k in ipairs({ "RIGHT", "l" }) do bind(k, p .. "right-" .. k, button("right"), { complex = true }) end
+    -- game controllers: see the top
+    local TWO = { dpad_left = "left", left_stick_left = "left", left_shoulder = "left", left_trigger = "left",
+                  dpad_right = "right", left_stick_right = "right", right_shoulder = "right", right_trigger = "right" }
+    local BACK = { back = true, start = true, menu = true }
+    local sides, active_t = {}, -1e9
+    for side in pairs({ left = 1, right = 1 }) do sides[side] = button(side) end
+    for _, key in ipairs({ "ACTION_DOWN", "ACTION_RIGHT", "ACTION_LEFT", "ACTION_UP", "BACK", "MENU", "START",
+                           "LEFT_SHOULDER", "RIGHT_SHOULDER", "LEFT_TRIGGER", "RIGHT_TRIGGER", "LEFT_STICK", "RIGHT_STICK",
+                           "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT",
+                           "LEFT_STICK_UP", "LEFT_STICK_DOWN", "LEFT_STICK_LEFT", "LEFT_STICK_RIGHT",
+                           "RIGHT_STICK_UP", "RIGHT_STICK_DOWN", "RIGHT_STICK_LEFT", "RIGHT_STICK_RIGHT" }) do
+        local name = key:lower()
+        bind("GAMEPAD_" .. key, p .. "pad-" .. name, function(e)
+            if e.event == "repeat" then return end
+            local t = mp.get_time()
+            local ev = e.event == "up" and "up" or e.event == "down" and "down" or "press"
+            A.pad[name] = ev == "down"
+            pad_seen = t
+            if ev ~= "up" then
+                last_press = t
+                if t - active_t > 10 then active_t = t; A.report("active", {}) end
+            end
+            if game.pad then
+                local ok, used = pcall(game.pad, name, ev)
+                if not ok then fail("pad", used) elseif used then return end
+            end
+            if TWO[name] then
+                sides[TWO[name]](e)
+            elseif BACK[name] and ev ~= "up" then
+                mp.commandv("script-message", "game-back")
+            end
+        end, { complex = true })
+    end
     bind("f", p .. "meter", function() meter = not meter end)
     for k, fn in pairs(game.keys or {}) do bind(k, p .. "key-" .. k, function() pcall(fn) end) end   -- a game's own
     mp.register_script_message(game.name .. "-meter", function(v) meter = v ~= "off" end)

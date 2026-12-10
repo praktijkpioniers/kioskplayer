@@ -6,6 +6,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gamemode
 
+real_controllers = gamemode.controllers
+PADS = []                                    # the controllers "attached" (the machine's own don't count)
+gamemode.controllers = lambda text=None: list(PADS)
+
 class Ipc:
     def __init__(self): self.cmds = []
     def command(self, *a): self.cmds.append(a)
@@ -24,7 +28,8 @@ check("only games with a file", g.available(), ["snake", "flipper_verkeer"])
 check("menu opens", (g.open_menu(), g.name, g.in_menu), (True, "menu", True))
 check("menu gets its games before it loads", [c for c in ipc.cmds if c[0] == "change-list"],
       [("change-list", "script-opts", "append", "arcade-games=snake+flipper_verkeer"),
-       ("change-list", "script-opts", "append", "arcade-pick=")])
+       ("change-list", "script-opts", "append", "arcade-pick="),
+       ("change-list", "script-opts", "append", "arcade-pad=0")])
 check("menu.lua loaded", loaded(), ["menu.lua"])
 
 g.message(["game-pick", '"flipper_verkeer"'])
@@ -52,4 +57,41 @@ g.open_menu()
 check("nobody pressed for 90 s: leave", (g.tick(g.last_press + 89), g.tick(g.last_press + 90.5)), (True, False))
 g.stop()
 check("stopped", (g.active, g.tick()), (False, False))
+
+# ── game controllers ──
+SAMPLE = """I: Bus=0005 Vendor=045e Product=02e0
+N: Name="Xbox Wireless Controller"
+H: Handlers=event21 js0
+B: KEY=7fff000000000000 0 100040000000 0 0
+
+I: Bus=0003 Vendor=34d3 Product=0001
+N: Name="RFID reader"
+H: Handlers=sysrq kbd event5
+B: KEY=1000000000007 ff800000000007ff febeffdff3cfffff fffffffffffffffe
+
+I: Bus=0005 Vendor=2dc8 Product=6101
+N: Name="8BitDo Pro 2"
+H: Handlers=event22
+B: KEY=7fff000000000000 0 0 0 0
+"""
+if gamemode.struct.calcsize("P") == 8:
+    check("controllers: a js handler or gamepad buttons; a tag reader is not one",
+          real_controllers(SAMPLE), ["Xbox Wireless Controller", "8BitDo Pro 2"])
+check("controllers: nothing attached", real_controllers(""), [])
+ipc, logs = Ipc(), []
+g = gamemode.GameMode(ipc, {"games": ["snake", "flipper_verkeer"]}, log=logs.append)
+gamemode.NEEDS_CONTROLLER.add("flipper_verkeer")
+check("a controller game is left out without a controller", g.available(), ["snake"])
+PADS.append("8BitDo Pro 2")
+check("... and listed with one", g.available(), ["snake", "flipper_verkeer"])
+g.start("snake")
+check("a game hears a controller is there", ("change-list", "script-opts", "append", "arcade-pad=1") in ipc.cmds, True)
+g.last_press = 0
+g.message(["game-active", "{}"])
+check("controller play keeps the arcade on", (g.last_press > 0, g.tick(g.last_press + 60)), (True, True))
+g.message(["game-back"])
+check("controller Back in a game: the menu", g.name, "menu")
+g.message(["game-back"])
+check("controller Back in the menu: leave", g.tick(), False)
+gamemode.NEEDS_CONTROLLER.clear()
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)

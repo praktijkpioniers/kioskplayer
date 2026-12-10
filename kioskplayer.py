@@ -208,6 +208,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # power:off by a staff tag (or the control port), kept here so a restart doesn't undo it
     "power_on": True,
     "games_keys": {"subtitle": "LEFT", "play": "RIGHT"},
+    # USB/Bluetooth game controllers in the arcade (mpv --input-gamepad); the player itself ignores them
+    "gamepad": True,
     # the museum's tag registry (track, see the langphone design): a tag not in rfid_tags is looked
     # up as GET <url>/<10-digit tag> -> {"lang": .., "fallback": ..} (404 = unknown). "" = off.
     # The visitor paired the wristband at the language phone; fallback is played when this video
@@ -590,6 +592,7 @@ class MpvRenderer:
         self.mpv_bin = str(cfg.get("mpv_binary", "mpv"))
         self.hwdec = str(cfg.get("mpv_hwdec", "no"))
         self.profile = str(cfg.get("mpv_profile", "fast") or "")
+        self.gamepad = bool(cfg.get("gamepad", True))
 
         self.proc: Optional[subprocess.Popen] = None
         self.ipc = MpvIpc(self.ipc_path)
@@ -638,6 +641,9 @@ class MpvRenderer:
             "--video-sync=audio",
             "--cursor-autohide=always",
             "--input-default-bindings=no",
+            # game controllers (SDL: hot-plug, one standard layout for most pads); only the arcade's
+            # games bind them, the player ignores them
+            *(["--input-gamepad=yes"] if self.gamepad else []),
             "--input-vo-keyboard=no",
             f"--input-ipc-server={self.ipc_path}",
             "--idle=yes",

@@ -44,6 +44,15 @@ on its own; the controller makes it richer (finer, faster, more at once), never 
   a controller-dependent one pauses ("sluit de controller aan") and returns to the menu after the
   usual timeout.
 
+**How it's built** (arcade.lua + gamemode.py): mpv `--input-gamepad` (config `gamepad`, default on;
+SDL's mapping database makes most pads one layout, and handles hot-plug). The D-pad, left stick,
+shoulders and triggers ARE the two buttons, so every game plays with a pad unchanged; other pad
+buttons reach `game.pad(name, event)` first (return true = handled); Back/Start = `game-back` (a
+game -> the menu -> out). Pad play sends `game-active` so the arcade's timeout doesn't fire.
+gamemode.py finds controllers in /proc/bus/input/devices (a js handler or gamepad buttons; USB and
+Bluetooth alike, no udev or by-id), tells games (`arcade-pad`, `A.has_pad()`: hints in the pad's
+words) and leaves `NEEDS_CONTROLLER` games out of the menu without one.
+
 ## First: proof-of-concept games
 
 Simple arcade games playable with two buttons, to learn what Lua + mpv can carry on a Pi 4
