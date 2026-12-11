@@ -93,6 +93,41 @@ two brokers would mean bridging topics between them - a moving part we don't wan
 - If HA has no broker yet, we run one where it suits us and point HA's MQTT integration at it.
 - A bridge only if HA's broker exists but can't be used (someone else's, locked down).
 
+## The museum as it is (phidget docs, 2026-12-11; ~/waterlinie-migration/TRANSITION-PLAN.md)
+
+- **Final root broker: role A**, an on-site always-on box with MQTT + HA + rules and a UPS
+  (Jordey's, planned for January, nothing ordered). Until then there is no good root.
+- **HA today is off site** (office network 192.168.178.0/24, container, 7 MQTT devices from the
+  TRACK players, no automations): it and its broker hang on the WAN link. Not a root for games.
+- **MP01, the museum NUC** (NUC7PJYHN2, J5005, 8 GB; 10.0.0.103 on the wired AV LAN 10.0.0.0/24),
+  now Windows playing the WWI film; from Monday 2026-12-14 on a test SSD: Ubuntu, mpv kiosk,
+  Tailscale, a writable /state, and a **test broker + HA test instance**. The interim root (or
+  the AV LAN's edge). Caveat: it is in the opening-hours power group (hard cut ~17:00), so as a
+  broker it needs an always-on or longer schedule.
+- **waterlinie-monitor stays a monitor** (René): no broker on it; at most a read-only subscriber.
+- **Network**: the kiosk players are on Wi-Fi subnets (192.168.231.x) and one on the office LAN
+  172.16.44.0/22, not on the AV LAN: they need a route + firewall rule to the broker, or an edge
+  broker on their side. Wi-Fi client isolation unknown.
+
+So the tree, now and later:
+
+```
+now (test):   MP01 test broker  <- fons-lab / borg test players (over Tailscale), HA test instance
+January:      role A broker (root)  <- bridge from an AV-LAN edge (MP01) if needed
+                                    <- Wi-Fi players direct (route + rule) or via a Wi-Fi edge
+```
+
+**One namespace with the exhibit plan.** The migration plan already uses `wlm/<station>/scan`
+`{tag, reader_serial, usb_port, ts}` and `wlm/<station>/cmd`. Kioskplayers join that tree rather
+than starting their own: `wlm/<node>/scan` instead of a tag event under `kiosk/`, the same `cmd`,
+plus `online`, `state`, `caps`, `event`; games under `wlm/game/<session>/...`, the trail under
+`wlm/spel/...`. (The topic list below is to be renamed to that once agreed.)
+
+**Who decides what a scan does.** Three places, each with its own job:
+1. the player itself: its own staff tags and languages (offline, always);
+2. HA rules: exhibit automation, replacing deFine (scan at a station -> play that film);
+3. the spelleider: games (the trail). HA never holds game logic.
+
 ## Topics
 
 ```
