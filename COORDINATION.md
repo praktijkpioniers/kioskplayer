@@ -81,8 +81,17 @@ The broker is plumbing; applications talk over it about anything (game sessions,
 state) without HA knowing or caring. HA is one client with a small, fixed job: administration -
 power on/off, themes, the default video, alive or not. Its account may only see `kiosk/+/state`,
 `kiosk/+/online`, `homeassistant/#` and write `kiosk/+/cmd` and `group/+/cmd` (the admin actions);
-no new interaction ever needs an HA change. For the same reason the broker should not be HA's own
-Mosquitto add-on: HA's updates and restarts would take the games down with them.
+no new interaction ever needs an HA change.
+
+**One broker, never two to keep in sync.** HA's MQTT integration talks to exactly one broker, so
+two brokers would mean bridging topics between them - a moving part we don't want. So:
+
+- If the museum's HA already runs the Mosquitto add-on (on an always-on box), that is the broker,
+  and the kiosk accounts and ACLs are added to it. The add-on is its own container: restarting
+  HA itself doesn't touch it; only an HA OS/add-on update restarts it, and then players simply
+  reconnect (nothing essential waits on the broker, see Failure rules).
+- If HA has no broker yet, we run one where it suits us and point HA's MQTT integration at it.
+- A bridge only if HA's broker exists but can't be used (someone else's, locked down).
 
 ## Topics
 
@@ -154,8 +163,8 @@ down and offers a stand-alone hack game, so the junior still gets to play.
 1. **MQTT yes or no.** The proposal says yes, as the live layer for both administration and
    games; records stay HTTP.
 2. **Where the broker runs on site**: an always-on box in the museum (not a player that visitors
-   can switch off, not plexus or borg at home, not inside HA). Mosquitto needs very little; it
-   could share a box with the spelleider.
+   can switch off, not plexus or borg at home). One broker for everything: HA's Mosquitto add-on if
+   it has one, otherwise ours with HA pointed at it.
 3. **Progress records**: the spelleider's own SQLite (proposed) or track.
 4. **Is the room bus replaced by MQTT later**, or does it stay as the fallback (proposed)?
 
