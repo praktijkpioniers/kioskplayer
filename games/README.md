@@ -147,6 +147,24 @@ Run one (any machine with mpv):
 Keys: LEFT / RIGHT (the two buttons; also `a` / `l`), `F` = frame-time meter.
 Breakout only: `S` = stress test (adds 50 balls each press, `Shift+S` clears them).
 
+## Ideas, not built yet
+
+### LEGPUZZEL: a cooperative jigsaw (user, 2026-12-11), parked: multiplayer/stage needs coordination
+
+- One engine, many images (any picture becomes a puzzle: Waterlinie paintings, museum photos,
+  homeAI art). Piece count per puzzle; 1000 is the top end but plausible on 1080p (40 x 25 pieces
+  of ~40 px), smaller ones (100-300) for a quick go.
+- Simple interface: pick up any piece, put it anywhere. The middle of the screen is the puzzle;
+  the borders all round are the work area where loose pieces lie and people sort them. A piece
+  laid in the middle at its right place (near enough) snaps in and stays there.
+- The point is co-op: several people on the same puzzle at once. That is the open part (several
+  controllers on one screen, and/or several screens on one puzzle as a "stage" - shared state
+  between players, who holds which piece). Decide that before building.
+- Technical question first: mpv's overlay can't draw pictures in vector shapes, and bitmap overlays
+  are few and costly (Findings). Likely route: compose the picture of the puzzle in Python and hand
+  mpv one full-screen bitmap, redrawn only when a piece moves; the moving piece and cursors as
+  overlays on top.
+
 ## Findings (filled in as we measure)
 
 - Rendering: one ASS overlay (`mp.create_osd_overlay`), 1920x1080 virtual, redrawn on a timer.
