@@ -165,6 +165,22 @@ Breakout only: `S` = stress test (adds 50 balls each press, `Shift+S` clears the
   mpv one full-screen bitmap, redrawn only when a piece moves; the moving piece and cursors as
   overlays on top.
 
+### HACKERSPOOR: the junior hacker's trail through the museum (user, 2026-12-11)
+
+The young-hacker story above, spread over the building, with RETROSCOOP as the endgame.
+
+- A junior gets a tag (a hacker tag, or the visitor wristband they already have) and is
+  "allowed" to hack our system. At a terminal the tag starts a short hack (a mini-game or a
+  prefab animation); the result points them to another terminal, either random or a specific
+  one, where the next step waits. The last step unlocks RETROSCOOP.
+- This is the full-museum tag hunt in game form. Its limits stay: progress per tag lives on
+  the server (track's tag registry), not on a player, so any terminal knows where this tag is;
+  a station that can only play video (BrightSign) gets a step of the "play this clip for this
+  tag" kind; and only Pis with a reader can be a hacking terminal.
+- Open: the steps (which mini-games, how many terminals to a round), how a terminal names the
+  next one (its number, a symbol on the case, a place in the museum), what happens offline,
+  and whether two juniors on one trail meet (co-op, as with the jigsaw).
+
 ## Findings (filled in as we measure)
 
 - Rendering: one ASS overlay (`mp.create_osd_overlay`), 1920x1080 virtual, redrawn on a timer.
