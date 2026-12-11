@@ -75,6 +75,15 @@ an MQTT transport; with a broker configured the room's messages travel over it (
 subnets); without one, UDP broadcast as now. Room language sharing and the ESP32 selector keep
 working when the broker is down.
 
+### HA is one client of the broker, not the broker (René, 2026-12-11)
+
+The broker is plumbing; applications talk over it about anything (game sessions, the trail, room
+state) without HA knowing or caring. HA is one client with a small, fixed job: administration -
+power on/off, themes, the default video, alive or not. Its account may only see `kiosk/+/state`,
+`kiosk/+/online`, `homeassistant/#` and write `kiosk/+/cmd` and `group/+/cmd` (the admin actions);
+no new interaction ever needs an HA change. For the same reason the broker should not be HA's own
+Mosquitto add-on: HA's updates and restarts would take the games down with them.
+
 ## Topics
 
 ```
@@ -145,8 +154,8 @@ down and offers a stand-alone hack game, so the junior still gets to play.
 1. **MQTT yes or no.** The proposal says yes, as the live layer for both administration and
    games; records stay HTTP.
 2. **Where the broker runs on site**: an always-on box in the museum (not a player that visitors
-   can switch off, not plexus or borg at home). Mosquitto needs very little; it could share a box
-   with the spelleider.
+   can switch off, not plexus or borg at home, not inside HA). Mosquitto needs very little; it
+   could share a box with the spelleider.
 3. **Progress records**: the spelleider's own SQLite (proposed) or track.
 4. **Is the room bus replaced by MQTT later**, or does it stay as the fallback (proposed)?
 
