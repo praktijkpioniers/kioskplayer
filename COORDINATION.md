@@ -123,6 +123,16 @@ than starting their own: `wlm/<node>/scan` instead of a tag event under `kiosk/`
 plus `online`, `state`, `caps`, `event`; games under `wlm/game/<session>/...`, the trail under
 `wlm/spel/...`. (The topic list below is to be renamed to that once agreed.)
 
+Agreed with phidget docs (pending René): `game` and `spel` are reserved at the second level
+(never node names; theirs are like `sbc-44`, `mp01`, `tel-23`); a scan keeps `usb_port` and
+`reader_serial` (one SBC serves up to 4 readers, rules key on node + port); `online` (last will),
+`state` and `caps` the same way for their wlm-agent.
+
+**Open: one source for a visitor tag's language.** Today kioskplayers ask track's tag registry
+(`tag_registry_url`), deFine keeps its own; the exhibit plan makes HA (or a registry behind it)
+the lookup. Every exhibit must agree on a visitor's language, so there should be one lookup,
+published retained or asked on request - agree the interface when it is built.
+
 **Who decides what a scan does.** Three places, each with its own job:
 1. the player itself: its own staff tags and languages (offline, always);
 2. HA rules: exhibit automation, replacing deFine (scan at a station -> play that film);
