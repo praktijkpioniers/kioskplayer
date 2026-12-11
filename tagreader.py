@@ -40,6 +40,7 @@ KNOWN_IDS = {
     "ffff:0035",   # Sycreader "SYC ID&IC USB Reader" (the common 125 kHz EM4100 desk reader)
     "08ff:0009",   # AuthenTec / "IC Reader"
     "0c27:3bfa",   # RFIDeas pcProx
+    "34d3:0001",   # "USB RMD 6300" (125 kHz, a keyboard + a second HID interface)
 }
 NAME_RE = re.compile(r"rfid|reader|125\s*khz|13\.56\s*mhz|mifare|\bnfc\b|id\s*&\s*ic|em4100|\bproxim", re.I)
 
