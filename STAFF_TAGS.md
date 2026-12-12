@@ -89,8 +89,11 @@ registry tag may do it), a branch in `App.do_action`, `ACTION_RE` in webcontrol.
   Removal = the unfix path ({"tag","fixed":false}); after it track answers 404.
 - Allow-list on track and in the player. Registry-crafted tags only get harmless actions (themes, subtitles):
   EM 125 kHz tags clone trivially, so disruptive ones (screen off, reboot) stay in the player's offline admin_tags.
-- Debounce (done 2026-12-09): a band lying on the reader re-fires every ~3.5 s, so a staff tag is ignored on a reader
-  until it has been away `admin_debounce_s` (10) seconds since its last read; it acts once, never flips back.
+- Debounce (2026-12-09, made short 2026-12-12 after René's test: 5-10 s felt broken): a staff tag shown again counts
+  after `admin_debounce_s` (1 s). A reader that re-sends a lying tag does so machine-regularly; three equal gaps
+  (within 5 %, 0.3-5 s) from ANY tag teach the player that reader's interval (`rfid_state_dir/reader_timing.json`),
+  after which reads within 1.5x of it are the tag still lying there: it acts once, never flips back. Below that,
+  tagreader drops the same tag within 1.5 s (readers that stream a tag continuously).
 - Built 2026-12-10: the player refuses a registry action outside `REGISTRY_SAFE` (themes, arcade, game).
 - Phone: staff menu key -> 2-digit action code (table in the phone's config) -> scan the tag; a staff tag scanned
   at the phone only says "staff tag". Local copy in fixed.json.

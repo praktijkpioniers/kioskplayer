@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Staff (admin) tags: a scan does a config action instead of choosing a language.
     python3 tools/test_admin_tags.py      (no mpv, no network)"""
-import json, queue, sys, tempfile
+import json, tempfile, queue, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import kioskplayer as kp
@@ -101,6 +101,25 @@ check("taken away 10 s, shown again: toggles", d.cfg["themes_enabled"], True)
 d._handle_tag("0000000101", dict(reader, id="other:reader"))
 check("another reader is its own", d.cfg["themes_enabled"], False)
 
+# short by default: shown again after 2 s counts; a reader that re-sends a lying tag is learned
+d = app({"admin_tags": {"0000000101": "themes:toggle"}, "themes_enabled": True, "admin_debounce_s": 1.0})
+d.rfid_state_dir = Path(tempfile.mkdtemp())
+d._handle_tag("0000000101", dict(reader)); clock[0] += 2.0
+d._handle_tag("0000000101", dict(reader))
+check("default: shown again after 2 s toggles back", d.cfg["themes_enabled"], True)
+clock[0] += 0.5
+d._handle_tag("0000000101", dict(reader))
+check("but not within a second", d.cfg["themes_enabled"], True)
+vis = {"name": "Repeater", "id": "aaaa:0001"}
+for _ in range(5):                                  # a wristband lying on it: re-sent every 3 s
+    d._handle_tag("0000000999", dict(vis)); clock[0] += 3.0
+check("reader interval learned from any tag", d._reader_periods().get("aaaa:0001 Repeater"), 3.0)
+clock[0] += 20
+for _ in range(5):                                  # now a staff tag lying on that reader
+    d._handle_tag("0000000101", dict(vis)); clock[0] += 3.0
+check("lying staff tag on a learned reader: toggled once", d.cfg["themes_enabled"], False)
+check("interval kept on disk", json.loads((d.rfid_state_dir / "reader_timing.json").read_text()), {"aaaa:0001 Repeater": 3.0})
+
 # the action names: one form, whatever the source (tag, control port, later Home Assistant)
 check("normal forms", [kp.App.admin_action(x) for x in ("Games", "arcade", "POWER:Off", "power", "game:flipper_verkeer", "screen:fly", "power:maybe", "game:../x")],
       ["arcade:toggle", "arcade:toggle", "power:off", "power:toggle", "game:flipper_verkeer", "", "", ""])
@@ -177,7 +196,7 @@ class AdminIpc(Ipc):
     def command(self, *a): sent.append(a)
 def cards(): return [json.loads(a[2]) for a in sent if a[:2] == ("script-message", "admin-card")]
 m = screen({"admin_tags": {"0000000500": "admin:toggle", "0000000501": "power:toggle"},
-            "rfid_tags": {"0000000600": "de"}, "admin_debounce_s": 10})
+            "rfid_tags": {"0000000600": "de"}, "admin_debounce_s": 5})
 m.renderer.ipc = AdminIpc()
 m.games.last_press = 0
 m.enter_game = lambda name, opts=None: (m.calls.append(f"game {name}"), setattr(m, "state", "GAME"), setattr(m.games, "name", name))

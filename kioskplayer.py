@@ -204,9 +204,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # EM tags clone trivially. The same actions come in on the control port ("action <a>": the
     # web page's /api/action, later Home Assistant).
     "admin_tags": {},
-    # a staff tag lying on the reader re-fires every few seconds: ignore it on that reader until it
-    # has been away this long (seconds since its last read, so it never flips back on its own)
-    "admin_debounce_s": 10,
+    # a staff tag shown again counts again after this many seconds (short: readers differ). A reader
+    # that re-sends a tag lying on it does so at a steady interval; the player learns that interval
+    # per reader (from any tag, rfid_state_dir/reader_timing.json) and then ignores reads within
+    # 1.5x of it, so a lying staff tag acts once. Set it higher for a reader known to repeat fast.
+    "admin_debounce_s": 1.0,
     # the arcade (gamemode.py, games/*.lua): the games its menu lists, back to the player after
     # games_timeout_s without a press (or the menu's STOPPEN; both buttons held 3 s: a game -> the
     # menu -> the player); games_keys: which GPIO button is the game's LEFT and which its RIGHT.
@@ -1713,30 +1715,71 @@ class App:
         except Exception:
             return lang
 
-    def _admin_bounced(self, tag: str, info: dict, window: Optional[float] = None) -> bool:
-        """True if this staff tag was read on this reader less than admin_debounce_s ago (every read,
-        bounced or not, restarts the wait): a tag left on the reader acts once."""
-        seen = self.__dict__.setdefault("_admin_seen", {})
-        key = (self.registry_id(tag) or self.tag_key(tag), info.get("id") or info.get("name", ""))
-        t, last = time.monotonic(), seen.get(key)
-        seen[key] = t
-        gap = float(self.cfg.get("admin_debounce_s", 10) or 0) if window is None else window
-        if last is not None and t - last < gap:
-            log(f"ADMIN {tag}: again within {t - last:.1f} s on '{info.get('name')}', ignored")
+    def _reader_key(self, info: dict) -> str:
+        return f"{info.get('id', '')} {info.get('name', '')}".strip()
+
+    def _reader_periods(self) -> dict[str, float]:
+        """Per reader: the interval at which it re-sends a tag lying on it (learned, kept on disk)."""
+        if "_periods" not in self.__dict__:
+            try:
+                self._periods = {str(k): float(v) for k, v in json.loads(
+                    (self.rfid_state_dir / "reader_timing.json").read_text()).items()}
+            except Exception:
+                self._periods = {}
+        return self._periods
+
+    def _tag_timing(self, tag: str, info: dict) -> Optional[float]:
+        """Note a read (any tag) and return the gap since this tag's last read on this reader (None:
+        first). Three equal gaps in a row (within 5 %, 0.3-5 s) are a reader re-sending a lying
+        tag: that interval is learned for the reader."""
+        hist = self.__dict__.setdefault("_tag_hist", {})
+        key = (self.registry_id(tag) or self.tag_key(tag), self._reader_key(info))
+        t = time.monotonic()
+        last, gaps = hist.get(key, (None, []))
+        gap = None if last is None else t - last
+        gaps = (gaps + [gap])[-3:] if gap is not None and gap < 8.0 else []
+        hist[key] = (t, gaps)
+        # machine-regular (within 5 %: firmware timing, no hand is that steady) and short (0.3-5 s)
+        if len(gaps) == 3 and 0.3 <= min(gaps) and max(gaps) <= 5.0 and max(gaps) - min(gaps) <= 0.05 * min(gaps):
+            per, rk = sum(gaps) / 3, self._reader_key(info)
+            old = self._reader_periods().get(rk)
+            if old is None or abs(old - per) > 0.15 * per:
+                self._periods[rk] = round(per, 2)
+                log(f"TAG reader '{info.get('name')}' re-sends a lying tag every {per:.1f} s (learned)")
+                try:
+                    self.rfid_state_dir.mkdir(parents=True, exist_ok=True)
+                    (self.rfid_state_dir / "reader_timing.json").write_text(json.dumps(self._periods, indent=1))
+                except Exception as e:
+                    log(f"TAG reader timing not saved: {e!r}")
+        return gap
+
+    def _admin_bounced(self, tag: str, info: dict) -> bool:
+        """True if this read of a staff tag is not a new showing: within admin_debounce_s of its last
+        read on this reader, or within 1.5x the reader's learned re-send interval (a tag lying on
+        it). Every read restarts the wait, so a lying tag acts once and never flips back."""
+        gap = self.__dict__.get("_last_gap")
+        if gap is None:
+            return False
+        per = self._reader_periods().get(self._reader_key(info))
+        window = max(float(self.cfg.get("admin_debounce_s", 1.0) or 0), 1.5 * per if per else 0.0)
+        if gap < window:
+            log(f"ADMIN {tag}: again within {gap:.1f} s on '{info.get('name')}', ignored")
             return True
         return False
 
     def _handle_tag(self, tag: str, info: dict) -> None:
         """A tag was read: choose its language, tell the room, and note it for the web page."""
         reg = info.pop("_registry", None)
+        if reg is None:                                  # (a registry answer is the same read again)
+            self._last_gap = self._tag_timing(tag, info)
         action = getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
         if self.state == "GAME" and self.games.name == ADMIN:
             if not self.admin_action(action).startswith("admin:"):
                 self._admin_screen_tag(tag, info, reg)     # the screen's subject, not a command
                 return
             # a staff tag of this player's own: approves what is pending, else closes the screen.
-            # A fresh read only (away >= 5 s: one lying on the reader re-fires every ~3.5 s)
-            if self._admin_bounced(tag, info, window=5.0):
+            # A fresh read only (not the same tag still lying on the reader)
+            if self._admin_bounced(tag, info):
                 return
             self._note_tag(tag, info, f"admin {action}")
             if not self._admin_approve(tag):
