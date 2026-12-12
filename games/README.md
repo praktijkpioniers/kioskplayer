@@ -109,7 +109,11 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   No ball loose on the table: the pothole's (else the pickup's) ball comes back into play.
   The bus lane (the ramp) is no place for a ball: on it, the ball slows down (ride 430 px/s, not
   650+; the engine's `b.rv_min`), and a police car comes up behind it, lights flashing, on its tail
-  all the way (drawn in `draw_fg`, over the ramp). Off the end: ONTSNAPT, +1000. Now and then one
+  all the way, keeping ~195 px back (drawn in `draw_fg`, over the ramp). Off the end: ONTSNAPT,
+  +1000, and the police car drives on onto the road and hunts the nearest of the red car and the
+  pickup (siren on, shoving traffic aside, gives up after 25 s). The red car caught: NAAR DE BAJES,
+  hitched behind the police car and dragged off under the viaduct, back after 7 s without a lap.
+  The pickup caught: a 2 s check, then it may go on, honking (DOOR! TOET TOET!). Now and then one
   of the cars in the traffic is a police car (never two at once); the red car touching it gets
   a fine (BEKEURING, -1000, never below 0), and that police car puts its lights on.
   Balls on the table are drawn under the ramp, a ball riding it over it.
@@ -118,7 +122,8 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   and shoving a car off the road = BUMP BONUS. Matrix signs on the gantry: red cross over a lane
   with a wreck, 50 in a jam, green arrows in a green wave. The playfield is drawn to the exact
   lanes by `tools/pinball_road.py` (not homeAI). Test/demo: `script-message pinball-test
-  wave|jam|bump|pickup|cop|ramp`, or keys g / j / x / p / c / r (not b: that is both buttons).
+  wave|jam|bump|pickup|cop|ramp|patrol|arrest`, or keys g / j / x / p / c / r / k / a (not b: that
+  is both buttons; patrol = the police car off the ramp now, arrest = one that only wants the red car).
   Sound: `A.sound(name)` plays `games/sfx/<name>.wav` (paplay, else aplay) - only for a person
   playing, never in attract mode (`script-message pinball-sound on` for a demo). The effects are
   synthesised by `tools/make_sfx.py` (boost, jam, crash, honk, bonus).

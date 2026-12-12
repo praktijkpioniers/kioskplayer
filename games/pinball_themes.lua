@@ -148,7 +148,7 @@ do
         c.state, c.t = "crash", now()
         c.vx, c.vy, c.w = c.vx + jx, c.vy + jy, c.w + w
     end
-    local recover, straighten, chase_tick
+    local recover, straighten, chase_tick, cop_land
     local function on_road(c) return c.x > RD.x0 + 10 and c.x < RD.x1 - 10 and c.y > RD.y0 and c.y < RD.y1 end
     local function slide(G, P, c, dt)
         local sp = sqrt(c.vx * c.vx + c.vy * c.vy)
@@ -311,6 +311,7 @@ do
     end
     local function red_drive(G, P, dt)
         local r, t = G.red, now()
+        if r.jailed and not r.hidden then return end         -- hitched to the police car
         if r.path or r.hidden then r.rvx, r.rvy = 0, 0 end  -- round the top, under the viaduct: on rails
         if r.rvx ~= 0 or r.rvy ~= 0 then                  -- shoved by the ball: a slide, then it drives on
             local sp = sqrt(r.rvx * r.rvx + r.rvy * r.rvy)
@@ -335,11 +336,16 @@ do
             local cands = red_cands(-1)
             r.hidden, r.dir, r.a, r.tilt, r.v = nil, -1, -pi / 2, 0, 120
             r.x, r.y, r.tx = cands[random(#cands)], RD.y1 + r.len / 2 + 6, nil
-            G.laps = (G.laps or 0) + 1
-            local p = pts(G, 1000 + 250 * min(G.laps - 1, 6))
-            P.add(p)
-            P.msg(fmt("RONDJE %d!  +%d", G.laps, p), 2.5)
-            P.sound("bonus", 0.3)
+            if r.jailed then                              -- out of jail: no lap for that
+                r.jailed = nil
+                P.msg("VRIJGELATEN!", 2)
+            else
+                G.laps = (G.laps or 0) + 1
+                local p = pts(G, 1000 + 250 * min(G.laps - 1, 6))
+                P.add(p)
+                P.msg(fmt("RONDJE %d!  +%d", G.laps, p), 2.5)
+                P.sound("bonus", 0.3)
+            end
         end
         local d = r.dir
         local function base() return d > 0 and pi / 2 or -pi / 2 end
@@ -431,6 +437,10 @@ do
     end
     local function truck_drive(G, P, dt)
         local k, t = G.truck, now()
+        if k.check_until then                              -- the police: papers, please
+            if t < k.check_until then return end
+            k.check_until = nil
+        end
         if k.rvx ~= 0 or k.rvy ~= 0 then                   -- bumped by the ball: a short shove
             local sp = sqrt(k.rvx * k.rvx + k.rvy * k.rvy)
             local ns = max(0, sp - 600 * dt)
@@ -556,7 +566,7 @@ do
         b.rv, b.rv_min = CHASE_V, CHASE_MIN
         G.chases = G.chases or {}
         G.chases[#G.chases + 1] = { b = b, r = r, s = -110, len = 62, wid = 32, x = r.path[1][1], y = r.path[1][2], a = 0 }
-        P.msg("BUSBAAN!  POLITIE!", 2)
+        P.msg("POLITIE!", 2)
         P.sound("honk", 0.3)
     end
     chase_tick = function(G, P, dt)
@@ -565,17 +575,92 @@ do
         for _, ch in ipairs(G.chases) do
             local b, r = ch.b, ch.r
             if b.ramp == r then                         -- on its tail, but never quite there
-                ch.s = min(b.rs - 78, ch.s + b.rv * 1.25 * dt)
+                ch.s = min(b.rs - 195, ch.s + b.rv * 1.25 * dt)
             else ch.s = ch.s + 700 * dt end             -- it got away: the police car goes off the end
             ch.x, ch.y, ch.a = ramp_at(r, ch.s)
-            if ch.s < r.total + 40 then keep[#keep + 1] = ch end
+            if ch.s < r.total then keep[#keep + 1] = ch
+            elseif not G.cop then cop_land(G, P, ch.x, ch.y, ch.a) end
         end
         G.chases = keep
     end
 
+    -- ── the police car off the ramp: it hunts the red car or the pickup (the nearest in sight),
+    -- shoving traffic aside. The red car caught: hitched and dragged off under the viaduct, to jail
+    -- (back after a while, no lap). The pickup caught: a check, then it may go on, honking.
+    local COP_V, COP_TURN, COP_GIVE_UP = 215, 3.2, 25
+    cop_land = function(G, P, x, y, a)
+        G.cop = { police = true, x = x, y = y, a = a, len = 80, wid = 42, state = "hunt", t = now(),
+                  cool = 0, vx = 0, vy = 0 }
+    end
+    local function cop_steer(c, tx, ty, v, dt)
+        local want = (math.atan2 or math.atan)(ty - c.y, tx - c.x)
+        local da = (want - c.a + pi) % (2 * pi) - pi
+        c.a = c.a + max(-COP_TURN * dt, min(COP_TURN * dt, da))
+        local nx, ny = c.x + cos(c.a) * v * dt, c.y + sin(c.a) * v * dt
+        c.vx, c.vy = (nx - c.x) / dt, (ny - c.y) / dt
+        c.x, c.y = nx, ny
+        if c.on_road then c.x = max(RD.x0 + 24, min(RD.x1 - 24, c.x))
+        elseif c.x > RD.x0 + 30 and c.y > RD.y0 and c.y < RD.y1 then c.on_road = true end
+    end
+    local function in_sight(o)
+        return not o.hidden and not o.path and not o.jailed and o.y > RD.y0 + 40 and o.y < RD.y1 - 40
+    end
+    local function cop_tick(G, P, dt)
+        local c = G.cop
+        if not c then return end
+        local t, r, k = now(), G.red, G.truck
+        if c.state == "hunt" then
+            local target, bd = nil, 1e9
+            for _, o in ipairs({ r, k }) do
+                if in_sight(o) and (not c.want or c.want == o) then
+                    local d = (o.x - c.x) ^ 2 + (o.y - c.y) ^ 2
+                    if d < bd then target, bd = o, d end
+                end
+            end
+            if target then cop_steer(c, target.x, target.y, COP_V, dt)
+            else cop_steer(c, (RD.x0 + RD.x1) / 2, (RD.y0 + RD.y1) / 2, 110, dt) end
+            for _, o in ipairs(G.cars) do                   -- traffic in the way: off to the side
+                if o.state == "drive" and (o.shoved or 0) < t and overlap(c, c.x, c.y, o, o.x, o.y, -4) then
+                    o.shoved = t + 0.8
+                    local side = o.x >= c.x and 1 or -1
+                    crash(G, o, side * (150 + random() * 60), sin(c.a) * 90, side * (1 + random()), true)
+                end
+            end
+            if target and overlap(c, c.x, c.y, target, target.x, target.y, 4) then
+                c.state, c.t = target == r and "tow" or "check", t
+                if target == r then
+                    r.jailed, r.rvx, r.rvy, r.path = true, 0, 0, nil
+                    G.jailed = (G.jailed or 0) + 1
+                    P.msg("NAAR DE BAJES!", 2.5)
+                    P.sound("jam", 0.4)
+                else
+                    k.check_until, k.rvx, k.rvy = t + 2.2, 0, 0
+                    P.msg("CONTROLE...", 2)
+                end
+            elseif t - c.t > COP_GIVE_UP then c.state = "leave" end
+        elseif c.state == "tow" then                       -- off under the viaduct, the red car hitched on
+            cop_steer(c, c.x, RD.y1 + 400, 150, dt)
+            local back = c.len / 2 + r.len / 2 + 6
+            r.x, r.y, r.a = c.x - cos(c.a) * back, c.y - sin(c.a) * back, c.a
+            if r.y > RD.y1 + r.len then
+                r.hidden, r.x = t + 7, LANES[1].x
+                G.cop = nil
+            end
+        elseif c.state == "check" then                     -- parked against it, lights on
+            if t - c.t > 2.2 then
+                c.state = "leave"
+                P.msg("DOOR! TOET TOET!", 2)
+                P.sound("honk", 0); P.sound("honk", 0)
+            end
+        else                                               -- leave: down under the viaduct
+            cop_steer(c, c.x, RD.y1 + 400, 230, dt)
+            if c.y > RD.y1 + c.len then G.cop = nil end
+        end
+    end
+
     function T.reset(G, P)
         setup(P)
-        G.chases, G.fines = {}, 0
+        G.chases, G.fines, G.cop, G.jailed = {}, 0, nil, 0
         roll(G, P, "A12")
         G.km, G.flash_t, G.crashed, G.chain, G.bumps, G.laps = 0, 0, 0, 0, 0, 0
         G.flow, G.wave_until, G.jam_until, G.bump_t = 1, 0, 0, -10
@@ -647,6 +732,7 @@ do
             end
         end
         chase_tick(G, P, dt)
+        cop_tick(G, P, dt)
         truck_drive(G, P, dt)
         truck_tick(G, P)
         local keep = {}
@@ -720,8 +806,13 @@ do
                 return
             end
         end
+        local c = G.cop                                   -- the police car: the ball bounces off it
+        if c and c.state ~= "tow" then
+            local hit = hit_car(P, b, c)
+            if hit and t > c.cool then c.cool = t + 0.3; P.add(pts(G, 100)); P.sound("honk", 0.5) end
+        end
         local r = G.red
-        if r.hidden or r.y > RD.y1 then return end     -- under the viaduct
+        if r.hidden or r.y > RD.y1 or r.jailed then return end     -- under the viaduct, or hitched
         local hit, sp, nx, ny, lu = hit_car(P, b, r)
         if hit and t > r.cool then
             r.cool = t + 0.5
@@ -745,7 +836,7 @@ do
     end
 
     -- script-message pinball-test wave|jam|bump, or keys g / j / x: the effects on demand (testing, showing)
-    T.test_keys = { g = "wave", j = "jam", x = "bump", p = "pickup", c = "cop", r = "ramp" }   -- not b: b = both buttons
+    T.test_keys = { g = "wave", j = "jam", x = "bump", p = "pickup", c = "cop", r = "ramp", k = "patrol", a = "arrest" }   -- not b: b = both buttons
     function T.test(G, P, what)
         local t, r = now(), G.red
         if what == "wave" then G.wave_until, G.jam_until = t + 8, 0; P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
@@ -761,6 +852,13 @@ do
                 local c = new_car(best, r.y + r.dir * 150, G.flow)
                 c.truck, c.len, c.wid, c.police, c.col, c.v0, c.v = false, 80, 42, true, "F4F4F0", 40, 40
                 G.cars[#G.cars + 1] = c
+            end
+        elseif what == "patrol" or what == "arrest" then  -- the police car off the ramp's end, now
+            local rp = P.el("busbaan")                    -- (arrest: it only wants the red car)
+            if rp and not G.cop then
+                local x, y, a = ramp_at(rp, rp.total)
+                cop_land(G, P, x, y, a)
+                if what == "arrest" then G.cop.want = G.red end
             end
         elseif what == "ramp" then                        -- a loose ball onto the bus lane, as if shot up it
             local rp = P.el("busbaan")
@@ -790,7 +888,7 @@ do
         busbaan = function(G, P, r)                     -- the ball that's just gone onto it
             for _, b in ipairs(G.balls) do if b.ramp == r and b.rs == 0 then chase_start(G, P, b, r) end end
         end,
-        busbaan_done = function(G, P) P.add(1000); G.km = max(0, (G.km or 0) - 2); P.msg("ONTSNAPT!  FILE OMZEILD", 2) end,
+        busbaan_done = function(G, P) P.add(1000); G.km = max(0, (G.km or 0) - 2); P.msg("ONTSNAPT!", 2) end,
     }
     T.on.ramp_done = function(G, P, r) if r.id == "busbaan" then T.on.busbaan_done(G, P) end end
 
@@ -980,6 +1078,7 @@ do
         end
         if G.red.path or G.red.y < RD.y0 + 50 then red_paths(free, G.red)   -- round the top: in sight
         elseif not G.red.hidden then red_paths(clip, G.red) end
+        if G.cop then police_paths(clip, G.cop, true) end
         local k = G.truck
         if k then
             if k.path or k.y < RD.y0 + 50 then truck_paths(free, k, t)
