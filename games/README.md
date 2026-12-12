@@ -272,6 +272,12 @@ puts its end screen over the last picture (the game plays on 1.2 s, then stands 
 starts after those 1.2 s (the last flipper press mustn't choose); both together = nothing; no
 choice in 20 s = `game.reset()`, the robot plays.
 
+The games a player knows: `games/catalog.json` (name, title, line, colour, kind; the menu and
+the admin screen read it). `kind: "arcade"` = in the arcade menu; anything else (a later puzzle)
+only by a tag of its own, `game:<name>`. A game started by its own tag is solo (`arcade-solo=1`):
+no menu around it, so red on its end screen, Back and both buttons held 3 s stop it, and the
+same tag again stops it; another game's tag switches.
+
 Sound: off when the arcade opens (`gamemode.begin()` sets the script-opt `arcade-sound=off`); the
 menu's GELUID line switches it (every script reads the option live, `A.sound`). The admin screen
 beeps regardless (`A.always_sound`).

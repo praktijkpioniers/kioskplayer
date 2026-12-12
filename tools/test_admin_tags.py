@@ -137,13 +137,21 @@ def screen(cfg, hw=True):
     def to(st, what):
         def f(*_a): e.calls.append(what); e.state = st
         return f
-    e.enter_game = lambda name: (e.calls.append(f"game {name}"), setattr(e, "state", "GAME"))
+    def enter_game(name, opts=None, solo=False):
+        e.calls.append(f"game {name}" + (" solo" if solo else "")); e.state = "GAME"
+        e.games.name, e.games.solo = name, solo
+    e.enter_game = enter_game
     e.leave_game, e.enter_idle = to("IDLE", "leave"), to("IDLE", "idle")
     e._sleep_display, e._wake_display = to("SLEEP", "sleep"), lambda: e.calls.append("wake")
     e._enter_hardware_powersave = lambda: e.calls.append("hw off")
     e._enter_soft_black = lambda: e.calls.append("black")
     e.renderer.stop_video = lambda: e.calls.append("stop video")
-    e.games = type("G", (), {"name": None})()
+    class G:
+        name, solo = None, False
+        def catalog(self): return [{"name": "snake", "title": "SNAKE", "kind": "arcade"},
+                                   {"name": "legpuzzel", "title": "LEGPUZZEL", "kind": "puzzle"}]
+        def title(self, n): return {"snake": "SNAKE", "legpuzzel": "LEGPUZZEL"}.get(n, n.upper())
+    e.games = G()
     return e
 
 ARC = {"0000000301": "arcade:toggle", "0000000302": "power:toggle", "0000000303": "games"}
@@ -157,6 +165,17 @@ check("state published", (st["arcade"], st["power"]), ("off", "on"))
 f._handle_tag("0000000301", dict(reader, id="r3"))
 f._handle_tag("0000000399", dict(reader))
 check("a visitor's tag ends the arcade", (f.state, f.chosen), ("IDLE", ["de"]))
+
+# a tag for one game: that game alone (no menu around it); the same tag again: out
+GT = {"0000000311": "game:snake", "0000000312": "game:legpuzzel"}
+g1 = screen({"admin_tags": GT})
+g1._handle_tag("0000000311", dict(reader))
+check("game tag: that game, alone", (g1.state, g1.calls), ("GAME", ["game snake solo"]))
+g1._handle_tag("0000000311", dict(reader, id="r2"))
+check("the same game tag again: out", (g1.state, g1.calls[-1]), ("IDLE", "leave"))
+g1._handle_tag("0000000311", dict(reader, id="r3"))
+g1._handle_tag("0000000312", dict(reader, id="r4"))
+check("another game's tag during it: that game instead", (g1.state, g1.calls[-1]), ("GAME", "game legpuzzel solo"))
 
 f.state, f.calls, f.chosen = "PLAYING", [], []
 f._handle_tag("0000000302", dict(reader))
@@ -199,7 +218,7 @@ m = screen({"admin_tags": {"0000000500": "admin:toggle", "0000000501": "power:to
             "rfid_tags": {"0000000600": "de"}, "admin_debounce_s": 5})
 m.renderer.ipc = AdminIpc()
 m.games.last_press = 0
-m.enter_game = lambda name, opts=None: (m.calls.append(f"game {name}"), setattr(m, "state", "GAME"), setattr(m.games, "name", name))
+m.enter_game = lambda name, opts=None, solo=False: (m.calls.append(f"game {name}"), setattr(m, "state", "GAME"), setattr(m.games, "name", name))
 m.subtitle_lang_prefer = ["nl", "en", "it"]
 m._handle_tag("0000000500", dict(reader))
 check("admin tag: the admin screen", (m.state, m.games.name), ("GAME", "admin"))
@@ -228,6 +247,17 @@ clock[0] += 6
 m._handle_tag("0000000500", dict(reader))
 cfgf = json.loads(kp.CONFIG_PATH.read_text())
 check("a function replaces the language", (cfgf["rfid_tags"], cfgf["admin_tags"].get("0000000600")), ({}, "arcade:toggle"))
+check("the card offers every game the player has, puzzles too", cards()[-1]["games"],
+      [["game:snake", "SNAKE"], ["game:legpuzzel", "LEGPUZZEL"]])
+m._admin_set(json.dumps({"tag": "0000000600", "action": "game:snake"}))
+check("a game for a tag: waits", cards()[-1]["pending"], "Functie: Spel: SNAKE")
+clock[0] += 6
+m._handle_tag("0000000500", dict(reader))
+cfgf = json.loads(kp.CONFIG_PATH.read_text())
+check("approved: the tag starts that game", (cfgf["admin_tags"].get("0000000600"), cards()[-1]["action_label"]),
+      ("game:snake", "Spel: SNAKE"))
+m._admin_set(json.dumps({"tag": "0000000600", "action": "game:nosuchgame"}))
+check("a game this player hasn't: refused", m._admin_pending, None)
 m._admin_set(json.dumps({"tag": "0000000501", "clear": True}))
 m._handle_tag("0000000600", dict(reader, id="r9"))
 clock[0] += 6

@@ -83,6 +83,7 @@ class GameMode:
         self.last_game: Optional[str] = None     # the menu opens on the game played last
         self.leave = False                       # the menu's STOPPEN: tick() says leave
         self.timed_out = False                   # tick() said leave because nobody played
+        self.solo = False                        # started by a game's own tag: no menu, out = out
         self.configure(cfg)
 
     def configure(self, cfg: dict[str, Any]) -> None:
@@ -96,6 +97,27 @@ class GameMode:
     @property
     def active(self) -> bool:
         return self.name is not None
+
+    def catalog(self) -> list[dict[str, str]]:
+        """Every game this player can run, for a tag of its own (game:<name>): games/catalog.json
+        (name, title, line, color, kind: "arcade" = in the arcade menu too, anything else, e.g. a
+        puzzle, only by its tag), those with a file; the controller rule as in the menu."""
+        try:
+            cat = json.loads((self.dir / "catalog.json").read_text(encoding="utf-8")).get("games") or []
+        except (OSError, ValueError, AttributeError) as ex:
+            self.log(f"GAME no catalogue: {ex!r}")
+            cat = []
+        pad = bool(controllers()) if NEEDS_CONTROLLER else True
+        out = []
+        for g in cat:
+            name = str(g.get("name") or "") if isinstance(g, dict) else ""
+            if name and (self.dir / f"{name}.lua").is_file() and (pad or name not in NEEDS_CONTROLLER):
+                out.append({"name": name, "title": str(g.get("title") or name.upper()),
+                            "kind": str(g.get("kind") or "arcade")})
+        return out
+
+    def title(self, name: str) -> str:
+        return next((g["title"] for g in self.catalog() if g["name"] == name), name.upper())
 
     def available(self) -> list[str]:
         pad = bool(controllers()) if any(g in NEEDS_CONTROLLER for g in self.games) else True
@@ -169,8 +191,10 @@ class GameMode:
             self.log(f"GAME menu: no miniatures ({ex!r})")
             return ""
 
-    def start(self, name: str, opts: Optional[dict[str, str]] = None) -> bool:
-        """Load games/<name>.lua; opts become script-opts (key=value; no commas in a value)."""
+    def start(self, name: str, opts: Optional[dict[str, str]] = None, solo: bool = False) -> bool:
+        """Load games/<name>.lua; opts become script-opts (key=value; no commas in a value).
+        solo: a game's own tag (game:<name>): no arcade menu around it, so its end screen's red
+        button, Back and both buttons held stop it (and the film comes back) instead."""
         path = self.dir / f"{name}.lua"
         if not path.is_file():
             self.log(f"GAME {name}: no {path}")
@@ -179,6 +203,7 @@ class GameMode:
             self.stop()
         opts = dict(opts or {})
         opts.setdefault("arcade-pad", str(len(controllers())))      # arcade.lua: A.has_pad()
+        opts.setdefault("arcade-solo", "1" if solo and name not in (MENU, ADMIN) else "0")
         for k, v in opts.items():
             try:
                 self.ipc.command("change-list", "script-opts", "append", f"{k}={str(v).replace(',', ' ')}")
@@ -191,6 +216,7 @@ class GameMode:
             self.log(f"GAME {name} not started: {ex!r}")
             return False
         self.name = name
+        self.solo = solo and name not in (MENU, ADMIN)
         if name not in (MENU, ADMIN):
             self.last_game = name
         self.leave = False
@@ -251,8 +277,8 @@ class GameMode:
             return True
         if kind == "game-back":                  # the controller's Back/Start: a game -> the menu -> out
             self.last_press = time.time()
-            if self.in_menu or self.name == ADMIN:
-                self.log(f"GAME {self.name}: controller back, leaving")
+            if self.in_menu or self.name == ADMIN or self.solo:
+                self.log(f"GAME {self.name}: back, leaving")
                 self.leave = True
             else:
                 self.log(f"GAME {self.name}: controller back, to the menu")
@@ -276,7 +302,7 @@ class GameMode:
             return False
         now = time.time() if now is None else now
         if self.both_since is not None and now - self.both_since >= HOLD_BACK_S.get(self.name or "", 3.0):
-            if self.in_menu or self.name == ADMIN:
+            if self.in_menu or self.name == ADMIN or self.solo:
                 self.log(f"GAME both buttons held in the {self.name}: leaving")
                 return False
             self.log(f"GAME {self.name}: both buttons held, back to the menu")

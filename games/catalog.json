@@ -1,0 +1,96 @@
+{
+ "_about": "The games a player knows, in menu order. name = games/<name>.lua; title/line/color = the arcade menu and the admin screen; kind = arcade (in the arcade menu) or anything else (e.g. puzzle: only by its own tag, game:<name>). A game missing here still runs, titled by its file name.",
+ "games": [
+  {
+   "name": "retroscoop",
+   "title": "RETROSCOOP",
+   "line": "kijk 354 jaar terug in de tijd",
+   "color": "7CFFB0",
+   "kind": "arcade"
+  },
+  {
+   "name": "water",
+   "title": "ONDER WATER",
+   "line": "zet de polders onder water",
+   "color": "6CC8FF",
+   "kind": "arcade"
+  },
+  {
+   "name": "schootsveld",
+   "title": "SCHOOTSVELD",
+   "line": "houd het schootsveld vrij",
+   "color": "E8C070",
+   "kind": "arcade"
+  },
+  {
+   "name": "seinpost",
+   "title": "SEINPOST",
+   "line": "sein een woord in morse",
+   "color": "FFE070",
+   "kind": "arcade"
+  },
+  {
+   "name": "polderprix",
+   "title": "POLDERPRIX",
+   "line": "racen over de dijk",
+   "color": "FF5A5A",
+   "kind": "arcade"
+  },
+  {
+   "name": "waaier",
+   "title": "WAAIER",
+   "line": "kantwind: een etappe door de polder",
+   "color": "F28C28",
+   "kind": "arcade"
+  },
+  {
+   "name": "flipper_verkeer",
+   "title": "SPITSUUR",
+   "line": "flipperen in de file",
+   "color": "F2C230",
+   "kind": "arcade"
+  },
+  {
+   "name": "flipper_winter",
+   "title": "WINTERWEER",
+   "line": "code oranje op de flipperkast",
+   "color": "9CD0FF",
+   "kind": "arcade"
+  },
+  {
+   "name": "flipper_kerst",
+   "title": "KERSTFLIPPER",
+   "line": "ho ho hoge score",
+   "color": "FFD54A",
+   "kind": "arcade"
+  },
+  {
+   "name": "flipper_kerstdief",
+   "title": "DE KERSTDIEF",
+   "line": "hij steelt de cadeaus!",
+   "color": "7CFF7C",
+   "kind": "arcade"
+  },
+  {
+   "name": "breakout",
+   "title": "BREAKOUT",
+   "line": "kaats de muur kapot",
+   "color": "FF9A5A",
+   "kind": "arcade"
+  },
+  {
+   "name": "snake",
+   "title": "SNAKE",
+   "line": "eet, groei, bijt jezelf niet",
+   "color": "8CFF6A",
+   "kind": "arcade"
+  },
+  {
+   "name": "invasie",
+   "title": "INVASIE",
+   "line": "houd ze tegen",
+   "color": "FF7AD0",
+   "kind": "arcade"
+  }
+ ]
+}

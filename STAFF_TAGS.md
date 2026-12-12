@@ -26,7 +26,7 @@ on the web page's tag list as `admin <action>`.
 |---|---|
 | `themes:on` / `off` / `toggle` | seasonal theming (off also ends a forced preview, `themes_force`); shared with the room |
 | `arcade:on` / `off` / `toggle` | the arcade menu (`games` = `arcade:toggle`): left / right scroll, both buttons together = start |
-| `game:<name>` | that game at once |
+| `game:<name>` | that game alone, at once (any game in `games/catalog.json` with a file, also ones not in the arcade menu, e.g. a later puzzle); the same tag again: stop. No menu around it: its end screen says STOPPEN, and Back / both buttons held 3 s stop it too |
 | `admin:toggle` | the admin screen (below); only from the player's own `admin_tags` |
 | `power:on` / `off` / `toggle` | the screen off: video and arcade stopped, blanked (in hardware when `blank_mode` can), buttons and visitors' tags ignored, kept in config.json (`power_on`) over a restart. **Only from the player's own `admin_tags`** (see below) |
 
@@ -39,7 +39,8 @@ page's theme settings are: one scan switches every screen in the room. The scree
 The arcade: the staff tag opens a menu of the games (`games` in config.json, those with a .lua
 file). Back to the player: the tag again, the menu's last line STOPPEN, `games_timeout_s` (90)
 without a press, both buttons held 3 s in the menu (in a game: back to the menu), or any visitor's
-tag. The arcade is only reachable with a staff tag (or the control port below).
+tag. The arcade is only reachable with a staff tag (or the control port below). The tag again and
+STOPPEN start the film at once, on from where it was; the time-out goes back to what was there.
 
 ## The admin screen (`admin:toggle`)
 
@@ -50,7 +51,8 @@ Only a tag in the player's own `admin_tags` with `admin:toggle` opens it (the re
   or a staff function; this screen goes before the registry), what the registry says (looked up,
   "niet bekend", "niet bereikbaar"), and when it was last seen. A visitor's tag here only shows.
 - Couple it: a language (nl, en, de, fr and the languages this screen has), a staff function
-  (themes, arcade, power, admin), or nothing. A language and a function exclude each other.
+  (themes, arcade, power, admin, or "Eén spel ..." = one game: `game:<name>`, the list from
+  `games/catalog.json`, every kind, those this player has), or nothing. A language and a function exclude each other.
 - **The rule: every change waits for the OK, a staff tag shown again** (`admin:*` in this
   player's own `admin_tags`; a fresh read, not the same tag still lying on the reader; within
   60 s). A screen left open only shows things. Reading another tag drops the choice.

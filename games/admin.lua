@@ -26,8 +26,8 @@ local host = mp.get_opt("admin-host") or ""
 
 local info = { video = "", videos = {}, volume = 100, themes = true, pending = "" }
 local card = nil            -- the tag on screen (from the player)
-local focus = "menu"        -- menu | volume | videos | tag | langs | actions | clear
-local sel = { menu = 1, videos = 1, tag = 1, langs = 1, actions = 1, clear = 2 }
+local focus = "menu"        -- menu | volume | videos | tag | langs | actions | games | clear
+local sel = { menu = 1, videos = 1, tag = 1, langs = 1, actions = 1, games = 1, clear = 2 }
 local vol = 100             -- the volume being chosen
 local banner, banner_ok, banner_t = nil, true, 0
 
@@ -82,7 +82,18 @@ local function items(f)
         for _, p in ipairs(card.actions or {}) do
             l[#l + 1] = { p[2], function() send({ tag = card.tag, action = p[1] }) end }
         end
+        -- a tag for one game (game:<name>): that game alone, the tag again stops it
+        if #(card.games or {}) > 0 then
+            l[#l + 1] = { "Eén spel ...", function() focus, sel.games = "games", 1 end }
+        end
         l[#l + 1] = { "Terug", function() focus = "tag" end }
+        return l
+    elseif f == "games" then
+        local l = {}
+        for _, p in ipairs(card.games or {}) do
+            l[#l + 1] = { p[2], function() send({ tag = card.tag, action = p[1] }) end }
+        end
+        l[#l + 1] = { "Terug", function() focus = "actions" end }
         return l
     elseif f == "clear" then
         return {
@@ -251,9 +262,10 @@ function game.draw(out)
         if card.pending ~= "" then
             waiting(out, 960, 592, 910, 380, card.pending)
         else
-            local f = (focus == "langs" or focus == "actions" or focus == "clear") and focus or "tag"
+            local f = (focus == "langs" or focus == "actions" or focus == "games" or focus == "clear") and focus or "tag"
             local title = f == "tag" and "DEZE TAG" or f == "langs" and "TAAL VOOR DEZE TAG"
-                or f == "actions" and "FUNCTIE VOOR DEZE TAG" or "KOPPELING WISSEN?"
+                or f == "actions" and "FUNCTIE VOOR DEZE TAG" or f == "games" and "SPEL VOOR DEZE TAG"
+                or "KOPPELING WISSEN?"
             list(out, f, 960, 592, 910, 5, title)
         end
     end

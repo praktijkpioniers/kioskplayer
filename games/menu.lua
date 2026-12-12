@@ -10,25 +10,19 @@ local mp = require "mp"
 package.path = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "?.lua;" .. package.path
 local A = require "arcade"
 
--- titles and a line each; a game not listed here shows its file name
-local INFO = {
-    retroscoop        = { "RETROSCOOP",   "kijk 354 jaar terug in de tijd",   "7CFFB0" },
-    water             = { "ONDER WATER",  "zet de polders onder water",       "6CC8FF" },
-    schootsveld       = { "SCHOOTSVELD",  "houd het schootsveld vrij",        "E8C070" },
-    seinpost          = { "SEINPOST",     "sein een woord in morse",          "FFE070" },
-    waaier            = { "WAAIER",       "kantwind: een etappe door de polder", "F28C28" },
-    polderprix        = { "POLDERPRIX",   "racen over de dijk",               "FF5A5A" },
-    flipper_verkeer   = { "SPITSUUR",     "flipperen in de file",             "F2C230" },
-    flipper_winter    = { "WINTERWEER",   "code oranje op de flipperkast",    "9CD0FF" },
-    flipper_kerst     = { "KERSTFLIPPER", "ho ho hoge score",                 "FFD54A" },
-    flipper_kerstdief = { "DE KERSTDIEF", "hij steelt de cadeaus!",           "7CFF7C" },
-    breakout          = { "BREAKOUT",     "kaats de muur kapot",              "FF9A5A" },
-    snake             = { "SNAKE",        "eet, groei, bijt jezelf niet",     "8CFF6A" },
-    invasie           = { "INVASIE",      "houd ze tegen",                    "FF7AD0" },
-}
-local ORDER = { "retroscoop", "water", "schootsveld", "seinpost", "polderprix", "waaier", "flipper_verkeer", "flipper_winter",
-                "flipper_kerst", "flipper_kerstdief", "breakout", "snake", "invasie" }
-
+-- titles, a line and a colour each, and the order: games/catalog.json (shared with the player's
+-- admin screen); only kind "arcade" belongs in this menu. A game not listed shows its file name.
+local INFO, ORDER = {}, {}
+do
+    local dir = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
+    local f = io.open(dir .. "catalog.json")
+    local cat = f and require("mp.utils").parse_json(f:read("*a"))
+    if f then f:close() end
+    for _, g in ipairs(cat and cat.games or {}) do
+        INFO[g.name] = { g.title or g.name:upper(), g.line or "", g.color or "FFFFFF" }
+        if (g.kind or "arcade") == "arcade" then ORDER[#ORDER + 1] = g.name end
+    end
+end
 local games = {}
 local opt = mp.get_opt("arcade-games")
 if opt and opt ~= "" then

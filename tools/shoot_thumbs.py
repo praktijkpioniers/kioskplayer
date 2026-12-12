@@ -7,7 +7,7 @@ desktop box (borg), not on a player:
 
     python3 tools/shoot_thumbs.py [--wait 8] [--display :0] [game ...]
 
-Without games: every games/<name>.lua the menu lists (menu.lua's ORDER). Redo a game's miniature
+Without games: every game in games/catalog.json. Redo a game's miniature
 after changing how it looks.
 """
 from __future__ import annotations
@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import socket
 import subprocess
 import tempfile
@@ -29,9 +28,8 @@ GAMES = REPO / "games"
 
 
 def menu_order() -> list[str]:
-    src = (GAMES / "menu.lua").read_text(encoding="utf-8")
-    m = re.search(r"local ORDER = \{(.*?)\}", src, re.S)
-    return re.findall(r'"([a-z_0-9]+)"', m.group(1)) if m else []
+    cat = json.loads((GAMES / "catalog.json").read_text(encoding="utf-8"))
+    return [g["name"] for g in cat.get("games", [])]
 
 
 def main() -> None:

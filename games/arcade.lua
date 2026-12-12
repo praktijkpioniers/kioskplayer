@@ -30,7 +30,7 @@
 -- game.stop(): called on game-stop, for the game's own cleanup (overlay-add sprites).
 -- The end of a played game: A.game_over(again) (only for a person's game, not the robot's) puts
 -- the end screen over the game's last picture: the game stops moving, green (left) = again(),
--- red (right) = back to the menu; no choice in OVER_WAIT s = game.reset() (the robot plays).
+-- red (right) = back to the menu (a game by its own tag: stop); no choice in OVER_WAIT s = game.reset() (the robot plays).
 -- Sound: off unless the script-opt arcade-sound is "on" (the player sets it off when the arcade
 -- opens, the menu toggles it); A.always_sound = true for a screen that beeps regardless (admin).
 local mp = require "mp"
@@ -215,7 +215,8 @@ local function over_panel(out)
     out[#out + 1] = A.shape("30C040", A.circle(W / 2 - 560, y, 36))
     out[#out + 1] = A.text(W / 2 - 505, y, 4, 56, fg, "NOG EEN KEER")
     out[#out + 1] = A.shape("E03030", A.circle(W / 2 + 200, y, 36))
-    out[#out + 1] = A.text(W / 2 + 255, y, 4, 56, fg, "NAAR HET MENU")
+    -- a game started by its own tag (arcade-solo) has no menu around it: red stops it
+    out[#out + 1] = A.text(W / 2 + 255, y, 4, 56, fg, mp.get_opt("arcade-solo") == "1" and "STOPPEN" or "NAAR HET MENU")
 end
 
 -- ── the loop ──

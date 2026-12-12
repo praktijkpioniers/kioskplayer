@@ -1409,9 +1409,13 @@ class App:
                 self.enter_game(ADMIN, {"admin-host": socket.gethostname()})
             elif not on and here:
                 self.leave_game()
-        else:                                         # game:<name>
-            log(f"ADMIN {src}: {a}")
-            self.enter_game(verb)
+        else:                                         # game:<name>: that game alone; its tag again: out
+            if self.state == "GAME" and self.games.name == verb and self.games.solo:
+                log(f"ADMIN {src}: {a} -> off")
+                self.leave_game("play")
+            else:
+                log(f"ADMIN {src}: {a}")
+                self.enter_game(verb, solo=True)
         self._publish_state()
         return True
 
@@ -1543,11 +1547,19 @@ class App:
             if l and l != "off" and not any(mlang.same_lang(l, x) for x in langs):
                 langs.append(l)
         return {"tag": tag, "id": self.registry_id(tag) or tag, "lang": lang, "lang_label": mlang.label(lang) if lang else "",
-                "action": action, "action_label": dict(self.ADMIN_SCREEN_ACTIONS).get(action, action),
+                "action": action, "action_label": self._action_label(action),
                 "registry": {k: reg.get(k, "") for k in ("status", "lang", "fallback", "action")},
                 "seen": getattr(self, "_admin_seen_txt", {}).get(key, ""),
                 "langs": [[l, mlang.label(l)] for l in langs],
-                "actions": [list(a) for a in self.ADMIN_SCREEN_ACTIONS], "saved": saved}
+                "actions": [list(a) for a in self.ADMIN_SCREEN_ACTIONS],
+                "games": [[f"game:{g['name']}", g["title"]] for g in self.games.catalog()], "saved": saved}
+
+    def _action_label(self, action: str) -> str:
+        """A staff action in words: "Arcade", "Spel: SNAKE" ..."""
+        area, _, verb = action.partition(":")
+        if area == "game":
+            return f"Spel: {self.games.title(verb)}"
+        return dict(self.ADMIN_SCREEN_ACTIONS).get(action, action)
 
     def _send_admin_card(self, tag: str, reg: dict, saved: str = "", pending: str = "") -> None:
         try:
@@ -1612,7 +1624,9 @@ class App:
             return f"Taal: {mlang.label(lang)}" if ok else ""
         if d.get("action"):
             a = self.admin_action(d["action"])
-            return f"Functie: {dict(self.ADMIN_SCREEN_ACTIONS).get(a, a)}" if a else ""
+            if a.startswith("game:") and a[5:] not in {g["name"] for g in self.games.catalog()}:
+                return ""                               # (a tag of a game this player can't run)
+            return f"Functie: {self._action_label(a)}" if a else ""
         return "Koppeling wissen" if d.get("clear") else ""
 
     def _admin_approve(self, by: str) -> bool:
@@ -1654,7 +1668,7 @@ class App:
             saved = f"Taal: {mlang.label(lang)}"
         elif action:
             at[key] = action
-            saved = f"Functie: {dict(self.ADMIN_SCREEN_ACTIONS).get(action, action)}"
+            saved = f"Functie: {self._action_label(action)}"
         elif d.get("clear"):
             saved = "Koppeling gewist"
         else:
@@ -2495,7 +2509,7 @@ class App:
         self.renderer.load_idle(self._bg_path(), force=True)
         self._render_idle()
 
-    def enter_game(self, name: Optional[str], opts: Optional[dict] = None) -> None:
+    def enter_game(self, name: Optional[str], opts: Optional[dict] = None, solo: bool = False) -> None:
         """The screen as an arcade: the video stops, the game (None: the arcade menu) draws over a
         paused backdrop."""
         if self.state != "GAME":
@@ -2516,7 +2530,7 @@ class App:
             except Exception:
                 pass
             self.renderer.load_idle(self._bg_path(), force=True)
-        if not (self.games.start(name, opts) if name else self.games.open_menu()):
+        if not (self.games.start(name, opts, solo=solo) if name else self.games.open_menu()):
             self.leave_game()
 
     def leave_game(self, then: str = "back") -> None:

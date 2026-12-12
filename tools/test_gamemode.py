@@ -30,7 +30,8 @@ check("menu gets its games before it loads", [c for c in ipc.cmds if c[0] == "ch
       [("change-list", "script-opts", "append", "arcade-games=snake+flipper_verkeer"),
        ("change-list", "script-opts", "append", "arcade-pick="),
        ("change-list", "script-opts", "append", "arcade-thumbs="),   # (no mpv here: no miniatures)
-       ("change-list", "script-opts", "append", "arcade-pad=0")])
+       ("change-list", "script-opts", "append", "arcade-pad=0"),
+       ("change-list", "script-opts", "append", "arcade-solo=0")])
 check("menu.lua loaded", loaded(), ["menu.lua"])
 
 g.message(["game-pick", '"flipper_verkeer"'])
@@ -105,4 +106,20 @@ check("controller Back in a game: the menu", g.name, "menu")
 g.message(["game-back"])
 check("controller Back in the menu: leave", g.tick(), False)
 gamemode.NEEDS_CONTROLLER.clear()
+
+# a game by its own tag (solo): no menu around it
+ipc, logs = Ipc(), []
+g = gamemode.GameMode(ipc, {"games": ["snake"]}, log=logs.append)
+g.start("snake", solo=True)
+check("solo: the game knows (its end screen says STOPPEN)", ("change-list", "script-opts", "append", "arcade-solo=1") in ipc.cmds, True)
+g.message(["game-back"])
+check("solo: red on the end screen / Back = out, not the menu", (g.tick(), g.timed_out, g.name), (False, False, "snake"))
+g.start("snake", solo=True)
+g.button("play", True, t=100.0); g.button("subtitle", True, t=100.0); g.last_press = 100.0
+check("solo: both held 3 s = out", g.tick(103.5), False)
+g.open_menu()
+check("the arcade menu is never solo", g.solo, False)
+cat = gamemode.GameMode(Ipc(), {}, log=logs.append).catalog()
+check("the catalogue: every game with a file, titled", [(c["name"], c["title"]) for c in cat][:2] + [len(cat)],
+      [("retroscoop", "RETROSCOOP"), ("water", "ONDER WATER"), 13])
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)
