@@ -130,6 +130,28 @@ local function parse_d(out)
            out:match("Key: (%x+)")
 end
 
+-- ── moves on the board: animated ──
+-- yours slides over (0.4 s); the computer's first blinks its two squares, then slides, then a dot
+-- pulses where it landed (~2 s). A knight swings along its L (a curve through the corner, lifted
+-- a little) instead of sliding over the pieces; castling moves the rook along.
+local function copy(b) local c = {} for k, v in pairs(b) do c[k] = v end return c end
+local function movers(b, mv)
+    local from, to = mv:sub(1, 2), mv:sub(3, 4)
+    local p = b[from]
+    local list = { { p = p, from = from, to = to } }
+    if p and p:lower() == "k" and math.abs(from:byte(1) - to:byte(1)) == 2 then
+        local r = to:sub(2, 2)
+        local rf, rt = to:sub(1, 1) == "g" and "h" or "a", to:sub(1, 1) == "g" and "f" or "d"
+        list[2] = { p = b[rf .. r], from = rf .. r, to = rt .. r }
+    end
+    return list
+end
+local function animate(mv, cpu)
+    G.anim = { t0 = A.now(), before = copy(G.board), movers = movers(G.board, mv), from = mv:sub(1, 2),
+               to = mv:sub(3, 4), cpu = cpu, blink = cpu and 0.9 or 0, slide = cpu and 0.65 or 0.4,
+               dot = cpu and 0.6 or 0.35 }
+end
+
 local finish, think_engine
 -- after every move: the position, its legal moves; the game's end; then whose turn
 local function settle(out, then_fn)
@@ -198,6 +220,7 @@ think_engine = function()
         local mv = out:match("bestmove (%l%d%l%d%l?)")
         if not mv then G.error = "de computer geeft geen zet"; return end
         G.last = mv
+        animate(mv, true)
         apply(G.board, mv)
         S.moves[#S.moves + 1] = mv
         save()
@@ -230,6 +253,7 @@ end
 local function play(mv)
     if not mv or G.phase ~= "choose" then return end
     G.last = mv
+    animate(mv, false)
     apply(G.board, mv)
     S.moves[#S.moves + 1] = mv
     save()
@@ -283,13 +307,14 @@ function game.release(side, held)
         if A.held.left or A.held.right then return end        -- the other one still down
         chord = false
         local long = A.now() - chord_t >= OPTIONS_HOLD
+        if G.anim and not G.options then return end
         if G.options then option(opt_sel)
         elseif long and G.phase == "choose" then G.options, opt_sel = true, 1
         else play((shown())) end
         return
     end
     if G.options then opt_sel = (opt_sel - 1 + (side == "left" and -1 or 1)) % #OPTS + 1; return end
-    if G.phase ~= "choose" then return end
+    if G.phase ~= "choose" or G.anim then return end
     if held >= LONG then play((shown())); return end
     G.c = G.c + (side == "left" and -1 or 1)
 end
@@ -305,8 +330,10 @@ function game.update(dt) end
 
 -- ── the picture ──
 local SQ, BX, BY = 112, 96, 92
-local FONT = "DejaVu Sans"
-local GLYPH = { k = "♚", q = "♛", r = "♜", b = "♝", n = "♞", p = "♟" }
+-- the pieces: the Cburnett set traced to vector layers (tools/trace_pieces.py), no font needed;
+-- layer 1 = the silhouette (dark), then light, dark, ... drawn depth by depth for all pieces
+local PIECES = require "chess_pieces"
+local INK = { [0] = "F8F8F8", [1] = "1A1A1A" }               -- light, dark (by depth: odd = dark)
 local function me() return G.shown_me or S.me end
 local function sq_xy(sq)
     local f, r = sq:byte(1) - 96, tonumber(sq:sub(2, 2))
@@ -315,7 +342,35 @@ local function sq_xy(sq)
 end
 local function rect_path(x, y, w, h) return fmt("m %d %d l %d %d l %d %d l %d %d ", x, y, x + w, y, x + w, y + h, x, y + h) end
 
+-- a piece's layers into the depth buckets, centred on cx, cy, scaled
+local function put_piece(depth, p, cx, cy, scale)
+    local s = SQ * (scale or 1)
+    local x, y = cx - s / 2, cy - s / 2
+    for d, layer in ipairs(PIECES[p] or {}) do
+        local t = depth[d] or {}
+        depth[d] = t
+        for _, poly in ipairs(layer) do
+            t[#t + 1] = fmt("m %d %d", (x + poly[1] * s) * 4, (y + poly[2] * s) * 4)
+            for k = 3, #poly, 2 do t[#t + 1] = fmt(" l %d %d", (x + poly[k] * s) * 4, (y + poly[k + 1] * s) * 4) end
+            t[#t + 1] = " "
+        end
+    end
+end
+local function flush_pieces(out, depth)
+    for d = 1, #depth do
+        out[#out + 1] = fmt("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\p3}%s{\\p0}", A.ass_col(INK[d % 2]),
+            table.concat(depth[d]))
+    end
+end
+local function centre(sq) local x, y = sq_xy(sq); return x + SQ / 2, y + SQ / 2 end
+
 function game.draw(out)
+    local an, at = G.anim, 0
+    if an then
+        at = A.now() - an.t0
+        if at > an.blink + an.slide + an.dot then G.anim, an = nil, nil end
+    end
+    local sliding = an and at < an.blink + an.slide
     local light, dark = {}, {}
     for f = 1, 8 do for r = 1, 8 do
         local x, y = BX + (f - 1) * SQ, BY + (8 - r) * SQ
@@ -328,22 +383,61 @@ function game.draw(out)
         local x, y = sq_xy(sq)
         out[#out + 1] = A.shape(col, rect_path(x, y, SQ, SQ), 0, 0, alpha)
     end
-    if G.last then mark(G.last:sub(1, 2), "E8D040", 110); mark(G.last:sub(3, 4), "E8D040", 90) end
+    if an and at < an.blink then                                -- the computer's move: its squares blink
+        if math.floor(at / 0.15) % 2 == 0 then mark(an.from, "FF9020", 50); mark(an.to, "FF9020", 50) end
+    elseif G.last then mark(G.last:sub(1, 2), "E8D040", 110); mark(G.last:sub(3, 4), "E8D040", 90) end
     local mv, where = nil, ""
-    if G.phase == "choose" then mv, where = shown() end
-    if mv then mark(mv:sub(1, 2), "30C040", 80); mark(mv:sub(3, 4), "30C040", 40) end
+    if G.phase == "choose" and not an then mv, where = shown() end
+    if mv then                                                  -- the move shown: a light fill, a firm edge
+        for i, sq in ipairs({ mv:sub(1, 2), mv:sub(3, 4) }) do
+            local x, y = sq_xy(sq)
+            out[#out + 1] = A.shape("30C040", rect_path(x, y, SQ, SQ), 0, 0, i == 1 and 175 or 150)
+            local e = 6
+            out[#out + 1] = A.shape("20B030", rect_path(x, y, SQ, e) .. rect_path(x, y + SQ - e, SQ, e)
+                .. rect_path(x, y + e, e, SQ - 2 * e) .. rect_path(x + SQ - e, y + e, e, SQ - 2 * e), 0, 0, 25)
+        end
+    end
     if G.check and G.board then
         for sq, p in pairs(G.board) do
             if p == (G.turn == "w" and "K" or "k") then mark(sq, "E03030", 60) end
         end
     end
-    -- the pieces: chess glyphs, white with a dark edge, black with a light one
-    for sq, p in pairs(G.board or {}) do
-        local x, y = sq_xy(sq)
-        local white = p:upper() == p
-        out[#out + 1] = fmt("{\\an5\\pos(%d,%d)\\fn%s\\fs%d\\bord%d\\shad0\\1c&H%s&\\3c&H%s&}%s",
-            x + SQ / 2, y + SQ / 2 + 4, FONT, p:lower() == "p" and 96 or 115, white and 3 or 2,
-            white and "F8F8F8" or "181818", white and "202020" or "D0D0D0", GLYPH[p:lower()])
+    -- the pieces: every piece's layers, depth by depth (one event per depth); \p3 = quarter pixels
+    -- while a move slides: the position before it without the moving pieces (a captured piece
+    -- stays until the mover lands), the movers on top
+    local base, moving = G.board or {}, nil
+    if sliding then
+        base, moving = copy(an.before), {}
+        for _, m in ipairs(an.movers) do base[m.from] = nil end
+    end
+    local depth = {}
+    for sq, p in pairs(base) do local cx, cy = centre(sq); put_piece(depth, p, cx, cy) end
+    flush_pieces(out, depth)
+    if moving then
+        local t = math.max(0, math.min(1, (at - an.blink) / an.slide))
+        local e = t * t * (3 - 2 * t)                           -- ease in and out
+        for _, m in ipairs(an.movers) do
+            if m.p then
+                local x1, y1 = centre(m.from)
+                local x2, y2 = centre(m.to)
+                local x, y, lift = x1 + (x2 - x1) * e, y1 + (y2 - y1) * e, 0.06
+                if m.p:lower() == "n" then                      -- the knight: round the corner of its L
+                    local f = math.abs(m.from:byte(1) - m.to:byte(1)) == 2
+                    local cxr, cyr = f and x2 or x1, f and y1 or y2
+                    local u = 1 - e
+                    x = u * u * x1 + 2 * u * e * cxr + e * e * x2
+                    y = u * u * y1 + 2 * u * e * cyr + e * e * y2
+                    lift = 0.15
+                end
+                put_piece(moving, m.p, x, y, 1 + lift * math.sin(math.pi * e))
+            end
+        end
+        flush_pieces(out, moving)
+    elseif an then                                              -- landed: a dot pulses
+        local t = (at - an.blink - an.slide) / an.dot
+        local cx, cy = centre(an.to)
+        out[#out + 1] = A.shape(an.cpu and "FF9020" or "30C040", A.circle(cx, cy, 10 + 22 * t), 0, 0,
+            math.floor(60 + 190 * t))
     end
     if mv then                                                  -- an arrow over the move shown
         local x1, y1 = sq_xy(mv:sub(1, 2)); local x2, y2 = sq_xy(mv:sub(3, 4))

@@ -102,6 +102,7 @@ function A.circle(x, y, r)
 end
 -- colour "RRGGBB" (as on the web) -> ASS &HBBGGRR&
 local function ass_col(c) return c:sub(5, 6) .. c:sub(3, 4) .. c:sub(1, 2) end
+A.ass_col = ass_col
 -- a shape: path drawn at (x, y) (default 0, 0), colour RRGGBB, alpha 0 (solid) .. 255
 function A.shape(col, path, x, y, alpha)
     if path == nil or path == "" then return nil end
