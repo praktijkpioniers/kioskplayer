@@ -102,6 +102,21 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   Sound: `A.sound(name)` plays `games/sfx/<name>.wav` (paplay, else aplay) - only for a person
   playing, never in attract mode (`script-message pinball-sound on` for a demo). The effects are
   synthesised by `tools/make_sfx.py` (boost, jam, crash, honk, bonus).
+- `chess.lua` - SCHAAK (user's design, 2026-12-12): chess against the computer (Stockfish; on
+  screen only "de computer", the engine credited in small print bottom right). **Optional**: only
+  listed when the player finds stockfish (catalog `needs`; `apt install stockfish`, ~1 MB plus its
+  network file; Debian 12: 15.1, Ubuntu 24.04: 16). The engine does every rule: legal moves
+  (`go perft 1`), the position (`d`: FEN, check, key), its own move (`UCI_LimitStrength`), and
+  your five best moves (MultiPV 5, shuffled: always taking the first plays a mediocre game).
+  Each turn is a short subprocess (Threads 1, Hash 16 MB), nothing keeps running. Two buttons:
+  right runs through the five twice, then through every legal move (left the same backwards); a
+  long press or both together plays the move shown; both held ~1 s = options: go on, offer a
+  draw (taken when the computer isn't better, after move 15, or when it is lost), resign, start
+  again, close. Mate, stalemate, threefold repetition, fifty moves and bare kings end it by
+  themselves. Saved after every move per tag (`game:chess` on a tag: kioskgames/chess-<tag>.json;
+  from the arcade menu: chess-arcade.json): walk away to think, come back later. Soft Elo per tag:
+  starts at `chess-elo` (1500), +50 when you win, -50 when you lose (1350..2850). Colours swap
+  each game. The arcade waits 5 min for a press here (TIMEOUT_S), both held 8 s leaves.
 - `retroscoop.lua` - RETROSCOOP, the story game: hack the kiosk, reach satellite KWARTEL-1 (via
   Dwingeloo), find an alien probe behind the Moon (primes), take its quantum line to planet Ooglo
   354 light years away and look through their telescope at the Earth as it was today minus 354

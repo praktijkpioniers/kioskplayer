@@ -25,7 +25,20 @@ from typing import Any, Callable, Optional
 
 MENU = "menu"                     # games/menu.lua: the arcade's own menu, not a game in the list
 # games that use both buttons together (polderprix: brake) need them held longer to go back
-HOLD_BACK_S = {"polderprix": 6.0}
+HOLD_BACK_S = {"polderprix": 6.0, "chess": 8.0}   # chess: both held ~1 s = its own options
+# games where people sit and think: longer without a press before the screen goes back
+TIMEOUT_S = {"chess": 300.0}
+# programs a game needs (catalog "needs"): where to look; the game gets need-<name>=<path>
+NEEDS = {"stockfish": ["stockfish", "/usr/games/stockfish"]}
+
+
+def find_need(name: str) -> Optional[str]:
+    import shutil
+    for c in NEEDS.get(name, [name]):
+        p = shutil.which(c)
+        if p:
+            return p
+    return None
 ADMIN = "admin"                   # games/admin.lua: the staff's admin screen (kioskplayer feeds it)
 # games whose interface really needs a game controller (the design rule, games/README.md): left
 # out of the menu on a player without one. The rest work on the two buttons, a controller enriches.
@@ -67,7 +80,7 @@ def controllers(text: Optional[str] = None) -> list[str]:
     return found
 
 
-DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "waaier", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie"]
+DEFAULT_GAMES = ["retroscoop", "water", "schootsveld", "seinpost", "polderprix", "waaier", "flipper_kerst", "flipper_kerstdief", "flipper_winter", "flipper_verkeer", "breakout", "snake", "invasie", "chess"]
 
 
 class GameMode:
@@ -111,7 +124,8 @@ class GameMode:
         out = []
         for g in cat:
             name = str(g.get("name") or "") if isinstance(g, dict) else ""
-            if name and (self.dir / f"{name}.lua").is_file() and (pad or name not in NEEDS_CONTROLLER):
+            if (name and (self.dir / f"{name}.lua").is_file() and (pad or name not in NEEDS_CONTROLLER)
+                    and (not g.get("needs") or find_need(str(g["needs"])))):
                 out.append({"name": name, "title": str(g.get("title") or name.upper()),
                             "kind": str(g.get("kind") or "arcade")})
         return out
@@ -119,9 +133,19 @@ class GameMode:
     def title(self, name: str) -> str:
         return next((g["title"] for g in self.catalog() if g["name"] == name), name.upper())
 
+    def _needs(self) -> dict[str, str]:
+        """game -> the program it needs (catalog "needs")."""
+        try:
+            cat = json.loads((self.dir / "catalog.json").read_text(encoding="utf-8")).get("games") or []
+            return {str(g["name"]): str(g["needs"]) for g in cat if isinstance(g, dict) and g.get("needs")}
+        except (OSError, ValueError, AttributeError, KeyError):
+            return {}
+
     def available(self) -> list[str]:
         pad = bool(controllers()) if any(g in NEEDS_CONTROLLER for g in self.games) else True
-        return [g for g in self.games if (self.dir / f"{g}.lua").is_file() and (pad or g not in NEEDS_CONTROLLER)]
+        needs = self._needs()
+        return [g for g in self.games if (self.dir / f"{g}.lua").is_file() and (pad or g not in NEEDS_CONTROLLER)
+                and (g not in needs or find_need(needs[g]))]
 
     def next_name(self) -> Optional[str]:
         """The game after the one running (None after the last: games off)."""
@@ -204,6 +228,10 @@ class GameMode:
         opts = dict(opts or {})
         opts.setdefault("arcade-pad", str(len(controllers())))      # arcade.lua: A.has_pad()
         opts.setdefault("arcade-solo", "1" if solo and name not in (MENU, ADMIN) else "0")
+        opts.setdefault("arcade-tag", "")                # (a game's own tag: its saved game, chess)
+        need = self._needs().get(name)
+        if need:
+            opts[f"need-{need}"] = find_need(need) or ""
         for k, v in opts.items():
             try:
                 self.ipc.command("change-list", "script-opts", "append", f"{k}={str(v).replace(',', ' ')}")
@@ -307,8 +335,9 @@ class GameMode:
                 return False
             self.log(f"GAME {self.name}: both buttons held, back to the menu")
             return self.open_menu()
-        if now - self.last_press >= self.timeout_s:
-            self.log(f"GAME {self.name}: nobody played for {self.timeout_s:.0f} s, leaving")
+        timeout = max(self.timeout_s, TIMEOUT_S.get(self.name or "", 0.0))
+        if now - self.last_press >= timeout:
+            self.log(f"GAME {self.name}: nobody played for {timeout:.0f} s, leaving")
             self.timed_out = True
             return False
         return True

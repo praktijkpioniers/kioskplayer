@@ -31,7 +31,8 @@ check("menu gets its games before it loads", [c for c in ipc.cmds if c[0] == "ch
        ("change-list", "script-opts", "append", "arcade-pick="),
        ("change-list", "script-opts", "append", "arcade-thumbs="),   # (no mpv here: no miniatures)
        ("change-list", "script-opts", "append", "arcade-pad=0"),
-       ("change-list", "script-opts", "append", "arcade-solo=0")])
+       ("change-list", "script-opts", "append", "arcade-solo=0"),
+       ("change-list", "script-opts", "append", "arcade-tag=")])
 check("menu.lua loaded", loaded(), ["menu.lua"])
 
 g.message(["game-pick", '"flipper_verkeer"'])
@@ -122,4 +123,18 @@ check("the arcade menu is never solo", g.solo, False)
 cat = gamemode.GameMode(Ipc(), {}, log=logs.append).catalog()
 check("the catalogue: every game with a file, titled", [(c["name"], c["title"]) for c in cat][:2] + [len(cat)],
       [("retroscoop", "RETROSCOOP"), ("water", "ONDER WATER"), 13])
+# a game that needs a program (chess: stockfish) is only there when the program is
+real_find = gamemode.find_need
+gamemode.find_need = lambda n: None
+g = gamemode.GameMode(Ipc(), {"games": ["snake", "chess"]}, log=logs.append)
+check("no stockfish: no chess", ("chess" in g.available(), "chess" in [c["name"] for c in g.catalog()]), (False, False))
+gamemode.find_need = lambda n: "/usr/games/stockfish"
+ipc = Ipc(); g = gamemode.GameMode(ipc, {"games": ["snake", "chess"]}, log=logs.append)
+check("stockfish: chess", ("chess" in g.available(), "chess" in [c["name"] for c in g.catalog()]), (True, True))
+g.start("chess", {"arcade-tag": "0008215590"}, solo=True)
+check("the game gets the program and its tag", [c[3] for c in ipc.cmds if len(c) > 3 and str(c[3]).startswith(("need-", "arcade-tag"))],
+      ["arcade-tag=0008215590", "need-stockfish=/usr/games/stockfish"])
+g.last_press = 1000.0
+check("chess: people think, 5 min before the screen goes back", (g.tick(1000.0 + 200), g.tick(1000.0 + 301)), (True, False))
+gamemode.find_need = real_find
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)

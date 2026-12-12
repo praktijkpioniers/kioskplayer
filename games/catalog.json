@@ -1,5 +1,5 @@
 {
- "_about": "The games a player knows, in menu order. name = games/<name>.lua; title/line/color = the arcade menu and the admin screen; kind = arcade (in the arcade menu) or anything else (e.g. puzzle: only by its own tag, game:<name>). A game missing here still runs, titled by its file name.",
+ "_about": "The games a player knows, in menu order. name = games/<name>.lua; title/line/color = the arcade menu and the admin screen; kind = arcade (in the arcade menu) or anything else (e.g. puzzle: only by its own tag, game:<name>). A game missing here still runs, titled by its file name. needs = a program the game runs (only listed when the player finds it).",
  "games": [
   {
    "name": "retroscoop",
@@ -91,6 +91,14 @@
    "line": "houd ze tegen",
    "color": "FF7AD0",
    "kind": "arcade"
+  },
+  {
+   "name": "chess",
+   "title": "SCHAAK",
+   "line": "tegen de computer, op je gemak",
+   "color": "E8E8F0",
+   "kind": "arcade",
+   "needs": "stockfish"
   }
  ]
 }
