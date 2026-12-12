@@ -190,10 +190,21 @@ def track_index(video: Optional[Path]) -> dict[str, tuple[Optional[int], Optiona
                 sid += 1
                 s = sid
             lang = norm_lang(e.get("lang"))
+            variant = str(e.get("variant") or "").strip().lower()
             if lang and e.get("revoiced"):          # the original language re-voiced, clearer:
                 lang = f"{lang}-x-clear"            # chosen as "nl-x-clear" (falls back to nl)
+            elif lang and variant and variant != "in" and variant.isalnum():
+                # a story variant (Dubaai: the same film with one passage for visitors from
+                # "buiten"/"binnen" de linie): the last audio tracks, no subtitles of their own
+                # (the plain language's are used). Never a language of its own: only picked
+                # through story_variant (App._exact_tracks).
+                lang = f"{lang}-x-{variant}"
             if lang and lang not in out:
                 out[lang] = (a, s)
+        for k, (a, s) in list(out.items()):         # a variant shows the plain language's subtitles
+            base, _, var = k.partition("-x-")
+            if var and var != "clear" and s is None and base in out:
+                out[k] = (a, out[base][1])
     except Exception:
         out = {}
     _INDEX_CACHE[f] = (mtime, out)
