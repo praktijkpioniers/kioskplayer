@@ -123,9 +123,9 @@ do
                 if o.lane == c.lane then consider(o, o.v) end
             else consider(o, 0) end
         end
-        if not G.red.hidden then consider(G.red, 0) end
+        if not G.red.hidden and G.red.y < RD.y1 + 10 and not G.red.park_until then consider(G.red, 0) end
         local k = G.truck
-        if k and not k.hidden and k ~= c then consider(k, k.path and 0 or k.v or 0) end
+        if k and not k.hidden and k ~= c and k.y < RD.y1 + 10 then consider(k, k.path and 0 or k.v or 0) end
         return best, lv
     end
     local function drive(G, c, dt)
@@ -294,24 +294,131 @@ do
                 s = s - l
             end
         end
-        local s1 = u.s + (r.pickup and 95 or 150) * max(0.6, min(1.3, G.flow)) * dt
+        local s1 = u.s + (r.speed or (r.pickup and 95 or 150)) * max(0.6, min(1.3, G.flow)) * dt
         local nx, ny, a, done = at(s1)
-        local blocker
+        local blocker, special
         for _, o in ipairs(G.cars) do
             if o.state ~= "tow" and overlap(r, nx, ny, o, o.x, o.y, -6) then blocker = o end
         end
-        if r.pickup and not blocker and not G.red.hidden and overlap(r, nx, ny, G.red, G.red.x, G.red.y, -6) then blocker = G.red end
-        if blocker and u.wait < (r.pickup and 1.5 or 0.6) then u.wait = u.wait + dt return true end
-        if blocker and r.pickup then blocker = nil end   -- waited long enough: it squeezes past
-        if blocker then red_shove(G, P, r, blocker) end
-        u.s, u.wait, r.x, r.y = s1, 0, nx, ny
+        for _, o in ipairs({ G.red, G.truck, G.cop }) do   -- another special one just ahead: wait for it
+            if o and o ~= r and not o.hidden and not o.hitched and overlap(r, nx, ny, o, o.x, o.y, -6)
+               and (o.x - r.x) * cos(r.a) + (o.y - r.y) * sin(r.a) > 0 then special = o end
+        end
+        if special and not blocker then
+            if u.wait < 1.5 then u.wait = u.wait + dt return true end   -- then it squeezes past
+        elseif blocker then
+            if u.wait < (r.pickup and 1.5 or 0.6) then u.wait = u.wait + dt return true end
+            if not r.pickup then red_shove(G, P, r, blocker) end
+        end
+        u.s, r.x, r.y = s1, nx, ny
+        if not (blocker or special) then u.wait = 0 end   -- (still in the way: it keeps squeezing past)
         local da = (a - r.a + pi) % (2 * pi) - pi                     -- turn smoothly onto the heading
         r.a = r.a + da * min(1, dt * 9)
         return not done
     end
+    -- ── below the viaduct: the special vehicles (red car, pickup, police) drive on round the bottom:
+    -- down the far left (outside the sling), under the guide rail, along the bottom edge under the
+    -- flippers, up the far right, back into an up lane. They stay in sight all the way. Two parking
+    -- bays in the dead corners under the guide rails: left = the red car's (and its jail), right =
+    -- the pickup's and the police's. On the bottom strip under the drain a vehicle saves the ball.
+    local LCOL, RCOL, BOT_Y, RESCUE_Y = 45, 555, 1055, 1000
+    local BAYS
+    local function bays()
+        BAYS = BAYS or { l = { x = 112, y = 985 }, r = { x = 488, y = 985 } }
+        return BAYS
+    end
+    local function arc(p, cx, cy, r, a1, a2, n)
+        for k = 1, n do local a = a1 + (a2 - a1) * k / n; p[#p + 1] = { cx + r * cos(a), cy + r * sin(a) } end
+    end
+    local function route_main()
+        local p = { { LCOL, RD.y1 + 50 }, { LCOL, 870 }, { LCOL, 1010 } }
+        arc(p, LCOL + 45, 1010, 45, pi, pi / 2, 6)
+        p[#p + 1] = { 420, BOT_Y }
+        p[#p + 1] = { RCOL - 45, BOT_Y }
+        arc(p, RCOL - 45, 1010, 45, pi / 2, 0, 6)
+        p[#p + 1] = { RCOL, 890 }
+        p[#p + 1] = { RCOL, RD.y1 + 30 }
+        p[#p + 1] = { RCOL - 22, RD.y1 - 8 }
+        p[#p + 1] = { LANES[#LANES].x, RD.y1 - 60 }
+        return p
+    end
+    local function find(p, x, y)
+        for i, q in ipairs(p) do if abs(q[1] - x) < 0.5 and abs(q[2] - y) < 0.5 then return i end end
+    end
+    local function join(...)
+        local out = {}
+        for _, l in ipairs({ ... }) do for _, q in ipairs(l) do out[#out + 1] = q end end
+        return out
+    end
+    local function slice(p, i, j) local o = {}; for k = i, j or #p do o[#o + 1] = p[k] end; return o end
+    local function path_len(p, i)                          -- along p up to its point i
+        local l = 0
+        for k = 1, i - 1 do l = l + sqrt((p[k + 1][1] - p[k][1]) ^ 2 + (p[k + 1][2] - p[k][2]) ^ 2) end
+        return l
+    end
+    local function path_at(p, s)                           -- point, heading at s (before the start: straight back)
+        for k = 1, #p - 1 do
+            local dx, dy = p[k + 1][1] - p[k][1], p[k + 1][2] - p[k][2]
+            local l = sqrt(dx * dx + dy * dy)
+            if l > 0.01 and (s <= l or k == #p - 1) then
+                local f = min(1, s / l)
+                return p[k][1] + dx * f, p[k][2] + dy * f, (math.atan2 or math.atan)(dy, dx)
+            end
+            s = s - l
+        end
+        return p[#p][1], p[#p][2], 0
+    end
+    local function lead_in(v)                              -- from where it is to the left column
+        local q = { { v.x, v.y } }
+        if v.y < RD.y1 - 120 then q[#q + 1] = { LANES[1].x, RD.y1 - 40 }
+        elseif abs(v.x - LCOL) > 20 then q[#q + 1] = { (v.x + LCOL) / 2, v.y + 45 } end
+        return q
+    end
+    local function path_in(v, side)
+        local m, b = route_main(), bays()[side]
+        if side == "l" then
+            return join(lead_in(v), slice(m, 1, find(m, LCOL, 870)), { { 70, 905 }, { 98, 932 }, { b.x, 958 }, { b.x, b.y } })
+        end
+        return join(lead_in(v), slice(m, 1, find(m, 420, BOT_Y)), { { 452, 1050 }, { 476, 1032 }, { b.x, 1008 }, { b.x, b.y } })
+    end
+    local function path_out(side)
+        local m, b = route_main(), bays()[side]
+        if side == "l" then
+            return join({ { b.x, b.y }, { 116, 1015 }, { 140, 1045 }, { 172, BOT_Y } }, slice(m, find(m, 420, BOT_Y)))
+        end
+        return join({ { b.x, b.y }, { 492, 950 }, { 515, 918 }, { RCOL, 885 } }, slice(m, find(m, RCOL, 890) + 1))
+    end
+    local function route_start(G, v, side)                 -- side: park in that bay (if free), else round
+        local b = side and bays()[side]
+        if b and not b.by then
+            b.by = v
+            v.path = { pts = path_in(v, side), s = 0, wait = 0, kind = "in", bay = side }
+        else v.path = { pts = join(lead_in(v), route_main()), s = 0, wait = 0, kind = "round" } end
+    end
+    local function parked(G, v, t)                         -- true while parked; time up: it pulls out
+        if not v.park_until then return false end
+        if t < v.park_until then return true end
+        bays()[v.bay].by = nil
+        v.path = { pts = path_out(v.bay), s = 0, wait = 0, kind = "out" }
+        v.park_until, v.bay = nil, nil
+        if v.jailed then v.jailed, v.no_lap = nil, true end
+        return true
+    end
+    local function route_end(G, v, t)                      -- true: back on the road, going up
+        local u = v.path
+        v.path = nil
+        if u.kind == "in" then
+            v.bay, v.park_until = u.bay, t + (v.jailed and 8 or 5 + random() * 7)
+            return false
+        end
+        v.dir, v.a = -1, -pi / 2
+        return true
+    end
+
     local function red_drive(G, P, dt)
         local r, t = G.red, now()
-        if r.jailed and not r.hidden then return end         -- hitched to the police car
+        if r.hitched then return end                      -- the police car drags it
+        if parked(G, r, t) then return end
         if r.path or r.hidden then r.rvx, r.rvy = 0, 0 end  -- round the top, under the viaduct: on rails
         if r.rvx ~= 0 or r.rvy ~= 0 then                  -- shoved by the ball: a slide, then it drives on
             local sp = sqrt(r.rvx * r.rvx + r.rvy * r.rvy)
@@ -327,25 +434,22 @@ do
             if ns < 6 then r.rvx, r.rvy, r.next_t = 0, 0, t + 0.5 end
             return
         end
-        if r.path then                                    -- round the top
+        if r.path then                                    -- round the top, round the bottom, a bay
             if follow(G, P, r, t, dt) then return end
-            r.path, r.dir, r.tilt, r.v, r.tx, r.a = nil, 1, 0, 80, r.x, pi / 2
-        end
-        if r.hidden then                                  -- under the viaduct: a round out of sight
-            if t < r.hidden then return end
-            local cands = red_cands(-1)
-            r.hidden, r.dir, r.a, r.tilt, r.v = nil, -1, -pi / 2, 0, 120
-            r.x, r.y, r.tx = cands[random(#cands)], RD.y1 + r.len / 2 + 6, nil
-            if r.jailed then                              -- out of jail: no lap for that
-                r.jailed = nil
-                P.msg("VRIJGELATEN!", 2)
-            else
-                G.laps = (G.laps or 0) + 1
-                local p = pts(G, 1000 + 250 * min(G.laps - 1, 6))
-                P.add(p)
-                P.msg(fmt("RONDJE %d!  +%d", G.laps, p), 2.5)
-                P.sound("bonus", 0.3)
+            if r.path.kind then
+                if not route_end(G, r, t) then return end
+                r.tilt, r.tx, r.v = 0, r.x, 100
+                if r.no_lap then r.no_lap = nil            -- out of jail: that round doesn't count
+                else
+                    G.laps = (G.laps or 0) + 1
+                    local p = pts(G, 1000 + 250 * min(G.laps - 1, 6))
+                    P.add(p)
+                    P.msg(fmt("RONDJE %d!  +%d", G.laps, p), 2.5)
+                    P.sound("bonus", 0.3)
+                end
+                return
             end
+            r.path, r.dir, r.tilt, r.v, r.tx, r.a = nil, 1, 0, 80, r.x, pi / 2
         end
         local d = r.dir
         local function base() return d > 0 and pi / 2 or -pi / 2 end
@@ -354,13 +458,14 @@ do
             r.path = { pts = top_path(r.x, r.y, cands[random(#cands)], RD.y0 + 110), s = 0, wait = 0 }
             return
         end
-        if d > 0 and r.y > RD.y1 + r.len / 2 + 6 then       -- gone under the viaduct
-            r.hidden = t + 2
+        if d > 0 and r.y > RD.y1 - 40 then               -- at the viaduct: on round the bottom
+            route_start(G, r, random() < 0.3 and "l" or nil)
             return
         end
         local below = d > 0 and r.y > RD.y1 - 90          -- heading for the viaduct: straight on
         -- where to drive: on a lane line of its own carriageway, now and then another one
         local cands = red_cands(d)
+        if d > 0 and r.y > RD.y1 - 300 and LANES[1].dir > 0 then cands = { LANES[1].x } end   -- the outside lane: the bottom route
         local own = false
         for _, x in ipairs(cands) do if r.tx == x then own = true end end
         if t > r.next_t or not own then
@@ -441,6 +546,7 @@ do
             if t < k.check_until then return end
             k.check_until = nil
         end
+        if parked(G, k, t) then return end
         if k.rvx ~= 0 or k.rvy ~= 0 then                   -- bumped by the ball: a short shove
             local sp = sqrt(k.rvx * k.rvx + k.rvy * k.rvy)
             local ns = max(0, sp - 600 * dt)
@@ -453,6 +559,10 @@ do
         end
         if k.path then
             if follow(G, P, k, t, dt) then return end
+            if k.path.kind then                            -- round the bottom, a bay
+                if route_end(G, k, t) then k.lane, k.v = #LANES, 40 end
+                return
+            end
             local best, bd = 1, 1e9
             for i, l in ipairs(LANES) do if l.dir > 0 and abs(l.x - k.x) < bd then best, bd = i, abs(l.x - k.x) end end
             k.path, k.dir, k.lane, k.v, k.a = nil, 1, best, 40, pi / 2
@@ -483,7 +593,10 @@ do
             k.path = { pts = top_path(k.x, k.y, x2, RD.y0 + 110), s = 0, wait = 0 }
             return
         end
-        if k.dir > 0 and k.y > RD.y1 + k.len / 2 + 6 then k.hidden = t + 2.5 return end
+        if k.dir > 0 and k.y > RD.y1 - 40 then             -- at the viaduct: round the bottom (empty: maybe a stop)
+            route_start(G, k, (not k.load and random() < 0.35) and "r" or nil)
+            return
+        end
         -- loaded, on the way down: into the pothole's lane when there's room
         if k.load and k.dir > 0 and k.lane ~= HOLE_LANE and k.y < HOLE_Y - 90 and abs(k.x - LANES[k.lane].x) < 1
            and lane_free(G, k, LANES[HOLE_LANE].x) then
@@ -501,7 +614,7 @@ do
             local b = k.load
             b.x, b.y = k.x - cos(k.a) * k.len * 0.24, k.y - sin(k.a) * k.len * 0.24
             b.vx, b.vy = 0, 0
-            b.hidden = k.hidden or b.y > RD.y1
+            b.hidden = k.hidden or (b.y > RD.y1 - 15 and b.y < RD.y1 + 25)   -- (under the viaduct)
             if not H.ball and k.dir > 0 and not k.path and abs(k.x - H.x) < 16 and abs(b.y - H.y) < 12 then
                 k.load, H.ball = nil, b                    -- into the pothole
                 b.x, b.y, b.hidden = H.x, H.y, nil
@@ -603,7 +716,8 @@ do
         elseif c.x > RD.x0 + 30 and c.y > RD.y0 and c.y < RD.y1 then c.on_road = true end
     end
     local function in_sight(o)
-        return not o.hidden and not o.path and not o.jailed and o.y > RD.y0 + 40 and o.y < RD.y1 - 40
+        return not o.hidden and not o.path and not o.jailed and not o.park_until and not o.hitched
+            and o.y > RD.y0 + 40 and o.y < RD.y1 - 40
     end
     local function cop_tick(G, P, dt)
         local c = G.cop
@@ -627,40 +741,58 @@ do
                 end
             end
             if target and overlap(c, c.x, c.y, target, target.x, target.y, 4) then
-                c.state, c.t = target == r and "tow" or "check", t
-                if target == r then
-                    r.jailed, r.rvx, r.rvy, r.path = true, 0, 0, nil
+                if target == r then                        -- hitched on, off to the jail (the left bay)
+                    r.jailed, r.hitched, r.rvx, r.rvy, r.path, r.tilt = true, true, 0, 0, nil, 0
                     G.jailed = (G.jailed or 0) + 1
-                    P.msg("NAAR DE BAJES!", 2.5)
+                    bays().l.by = r
+                    local J = path_in(c, "l")
+                    c.state, c.speed, c.dir = "tow", 140, 1
+                    c.path = { pts = J, s = 0, wait = 0, kind = "tow" }
+                    c.sA = path_len(J, find(J, LCOL, 870))
                     P.sound("jam", 0.4)
-                else
+                else                                       -- the pickup: papers, please
+                    c.state, c.t = "check", t
                     k.check_until, k.rvx, k.rvy = t + 2.2, 0, 0
-                    P.msg("CONTROLE...", 2)
                 end
-            elseif t - c.t > COP_GIVE_UP then c.state = "leave" end
-        elseif c.state == "tow" then                       -- off under the viaduct, the red car hitched on
-            cop_steer(c, c.x, RD.y1 + 400, 150, dt)
-            local back = c.len / 2 + r.len / 2 + 6
-            r.x, r.y, r.a = c.x - cos(c.a) * back, c.y - sin(c.a) * back, c.a
-            if r.y > RD.y1 + r.len then
-                r.hidden, r.x = t + 7, LANES[1].x
-                G.cop = nil
+            elseif t - c.t > COP_GIVE_UP then c.state = "go" end
+        elseif c.state == "tow" then
+            local going = follow(G, P, c, t, dt)
+            local s = c.path.s - (c.len / 2 + r.len / 2 + 6)
+            if going and c.path.s < c.sA then
+                local x, y, a = path_at(c.path.pts, s)
+                local f = min(1, dt * 8)
+                r.x, r.y = r.x + (x - r.x) * f, r.y + (y - r.y) * f
+                r.a = r.a + ((a - r.a + pi) % (2 * pi) - pi) * f
+            else                                           -- the jail's turn-off: in it goes, the police drive on
+                r.hitched = nil
+                r.path = { pts = c.path.pts, s = max(0, s), wait = 0, kind = "in", bay = "l" }
+                local m = route_main()
+                c.path = { pts = join({ { c.x, c.y } }, slice(m, find(m, LCOL, 870) + 1)), s = 0, wait = 0, kind = "round" }
+                c.state, c.speed = "route", 190
             end
-        elseif c.state == "check" then                     -- parked against it, lights on
-            if t - c.t > 2.2 then
-                c.state = "leave"
-                P.msg("DOOR! TOET TOET!", 2)
+        elseif c.state == "check" then
+            if t - c.t > 2.2 then                          -- all in order: the pickup honks and goes on
+                c.state = "go"
                 P.sound("honk", 0); P.sound("honk", 0)
             end
-        else                                               -- leave: down under the viaduct
-            cop_steer(c, c.x, RD.y1 + 400, 230, dt)
-            if c.y > RD.y1 + c.len then G.cop = nil end
+        elseif c.state == "go" then                        -- round the bottom, maybe a stop in the right bay
+            route_start(G, c, random() < 0.5 and "r" or nil)
+            c.state, c.speed, c.dir = "route", 190, 1
+        elseif c.state == "route" then
+            if parked(G, c, t) then return end
+            if c.path and follow(G, P, c, t, dt) then return end
+            if c.path and route_end(G, c, t) then c.state, c.lane, c.v0, c.v = "up", #LANES, 200, 120 end
+        else                                               -- up the road and away under the gantry
+            c.x = c.x + (LANES[c.lane].x - c.x) * min(1, dt * 4)
+            drive(G, c, dt)
+            c.a = -pi / 2
+            if c.y < RD.y0 - c.len then G.cop = nil end
         end
     end
 
     function T.reset(G, P)
         setup(P)
-        G.chases, G.fines, G.cop, G.jailed = {}, 0, nil, 0
+        G.chases, G.fines, G.cop, G.jailed, G.rescue_fx, BAYS = {}, 0, nil, 0, nil, nil
         roll(G, P, "A12")
         G.km, G.flash_t, G.crashed, G.chain, G.bumps, G.laps = 0, 0, 0, 0, 0, 0
         G.flow, G.wave_until, G.jam_until, G.bump_t = 1, 0, 0, -10
@@ -697,7 +829,10 @@ do
                     if o.lane == i and o.state == "drive" and abs(o.y - c.y) < (o.len + c.len) / 2 + 30 then free = false end
                 end
                 local k = G.truck
-                if k.path and l.dir > 0 then free = false end   -- the pickup is coming down there
+                if k.path and not k.path.kind and l.dir > 0 then free = false end   -- the pickup is coming down there
+                for _, v in ipairs({ G.red, G.cop }) do
+                    if v and abs(v.x - c.x) < LW * 0.8 and abs(v.y - c.y) < (v.len + c.len) / 2 + 40 then free = false end
+                end
                 if not k.hidden and abs(k.x - c.x) < LW * 0.8 and abs(k.y - c.y) < (k.len + c.len) / 2 + 30 then free = false end
                 if free and not c.truck and random() < 0.1 then
                     local cops = false
@@ -715,6 +850,10 @@ do
             elseif c.state == "crash" then slide(G, P, c, dt)
             elseif c.state == "wreck" then recover(G, c, t)
             elseif c.state == "back" then straighten(c, t, dt) end
+        end
+        if G.test_release and t > G.test_release then    -- (the rescue test: the red car drives on)
+            G.test_release, G.red.hitched = nil, nil
+            route_start(G, G.red, nil)
         end
         red_drive(G, P, dt)
         -- the red car touching a police car: fined (once per police car; it puts its lights on)
@@ -775,6 +914,22 @@ do
     function T.collide(G, P, b)
         if not G.cars then return end
         local t = now()
+        for _, v in ipairs({ G.red, G.truck, G.cop }) do       -- below the viaduct: a plain bounce,
+            if v and v.y > RD.y1 + 10 and not v.park_until then   -- under the drain: saved, a hard kick up
+                local hit = hit_car(P, b, v)
+                if hit then
+                    if v.y > RESCUE_Y and t > (v.rescue_t or 0) then
+                        v.rescue_t = t + 0.4
+                        b.vx, b.vy = (300 - b.x) * 1.5 + (random() - 0.5) * 240, -(1350 + random() * 250)
+                        G.rescues = (G.rescues or 0) + 1
+                        P.add(pts(G, 250))
+                        P.sound("boost", 0.2)
+                        G.rescue_fx = { x = b.x, y = b.y, t = t }
+                    end
+                    return
+                end
+            end
+        end
         for _, c in ipairs(G.cars) do
             if c.state ~= "tow" then
                 local hit, sp, nx, ny, _, rx, ry = hit_car(P, b, c)
@@ -807,12 +962,12 @@ do
             end
         end
         local c = G.cop                                   -- the police car: the ball bounces off it
-        if c and c.state ~= "tow" then
+        if c and c.state ~= "tow" and c.y <= RD.y1 + 10 then
             local hit = hit_car(P, b, c)
             if hit and t > c.cool then c.cool = t + 0.3; P.add(pts(G, 100)); P.sound("honk", 0.5) end
         end
         local r = G.red
-        if r.hidden or r.y > RD.y1 or r.jailed then return end     -- under the viaduct, or hitched
+        if r.hidden or r.y > RD.y1 or r.jailed or r.hitched then return end     -- under the viaduct, or hitched
         local hit, sp, nx, ny, lu = hit_car(P, b, r)
         if hit and t > r.cool then
             r.cool = t + 0.5
@@ -836,7 +991,7 @@ do
     end
 
     -- script-message pinball-test wave|jam|bump, or keys g / j / x: the effects on demand (testing, showing)
-    T.test_keys = { g = "wave", j = "jam", x = "bump", p = "pickup", c = "cop", r = "ramp", k = "patrol", a = "arrest" }   -- not b: b = both buttons
+    T.test_keys = { g = "wave", j = "jam", x = "bump", p = "pickup", c = "cop", r = "ramp", k = "patrol", a = "arrest", v = "park", d = "rescue" }   -- not b: b = both buttons
     function T.test(G, P, what)
         local t, r = now(), G.red
         if what == "wave" then G.wave_until, G.jam_until = t + 8, 0; P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
@@ -860,6 +1015,17 @@ do
                 cop_land(G, P, x, y, a)
                 if what == "arrest" then G.cop.want = G.red end
             end
+        elseif what == "rescue" then                      -- the red car under the drain, a ball dropped on it
+            r.hitched, r.path, r.park_until, r.rvx, r.rvy = true, nil, nil, 0, 0
+            r.x, r.y, r.a = 300, 1055, 0
+            G.test_release = t + 2.5
+            for _, b in ipairs(G.balls) do
+                if not b.held and not b.ramp then b.lane, b.launch_t, b.x, b.y, b.vx, b.vy = nil, nil, 300, 930, 0, 500 break end
+            end
+        elseif what == "park" then                        -- red car and pickup into their bays, now
+            if not r.path and not r.park_until and not r.hitched then route_start(G, r, "l") end
+            local k = G.truck
+            if not k.path and not k.park_until and not k.load then route_start(G, k, "r") end
         elseif what == "ramp" then                        -- a loose ball onto the bus lane, as if shot up it
             local rp = P.el("busbaan")
             for _, b in ipairs(G.balls) do
@@ -1028,7 +1194,54 @@ do
         if on then put("FFB000", A.circle(d.x1 + ux * 3, d.y1 + uy * 3, 13), 200) end
         return true
     end
+    -- below the viaduct, under the rails and slings: the parking bays, the special vehicles, the jail
+    function T.draw_under(out, G, P, put)
+        if not G.cars then return end
+        local t = now()
+        for side, b in pairs(bays()) do                  -- bay lines and a P sign
+            put("FFFFFF", P.thick(b.x - 30, b.y - 44, b.x - 30, b.y + 44, 3) .. P.thick(b.x + 30, b.y - 44, b.x + 30, b.y + 44, 3), 110)
+            local sx = side == "l" and b.x + 50 or b.x - 50
+            put("2457B8", A.rect(sx - 13, b.y + 15, 26, 26))
+            out[#out + 1] = fmt("{\\an5\\pos(%d,%d)\\fs24\\b1\\bord0\\shad0\\1c&HFFFFFF&}P", TX + sx, b.y + 28)
+        end
+        local buckets, order = {}, {}
+        local function add(col, path, alpha)
+            local k = col .. (alpha or 0)
+            if not buckets[k] then buckets[k] = { col = col, alpha = alpha or 0, p = {} }; order[#order + 1] = k end
+            local bk = buckets[k]; bk.p[#bk.p + 1] = path
+        end
+        local r, k, c = G.red, G.truck, G.cop
+        if r.y > RD.y1 then red_paths(add, r) end
+        if k and k.y > RD.y1 then truck_paths(add, k, t) end
+        if c and c.y > RD.y1 then police_paths(add, c, true) end
+        for _, key in ipairs(order) do
+            local bk = buckets[key]
+            out[#out + 1] = fmt("{\\an7\\pos(%d,0)\\clip(%d,0,%d,1080)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+                TX, TX, TX + 640, bgr(bk.col), bk.alpha, table.concat(bk.p))
+        end
+        if r.jailed and r.park_until then                -- the jail: bars over the left bay
+            local b, bars = bays().l, {}
+            for i = -2, 2 do bars[#bars + 1] = P.thick(b.x + i * 12, b.y - 46, b.x + i * 12, b.y + 46, 4) end
+            bars[#bars + 1] = P.thick(b.x - 32, b.y - 46, b.x + 32, b.y - 46, 6) .. P.thick(b.x - 32, b.y + 46, b.x + 32, b.y + 46, 6)
+            put("000000", (table.concat(bars):gsub("(%d+) (%d+)", function(x, y) return (x + 3) .. " " .. (y + 4) end)), 150)
+            put("8C939C", table.concat(bars))
+            if math.floor(t * 3) % 2 == 0 then put("3C8CFF", A.circle(b.x, b.y - 54, 7)) end
+        end
+    end
     function T.draw_fg(out, G, P, put)
+        local fx = G.rescue_fx                            -- a rescue: a lifebuoy, growing and fading
+        if fx and now() - fx.t < 0.9 then
+            local q = (now() - fx.t) / 0.9
+            local rad, al = 26 + 44 * q, math.floor(230 * q)
+            for i = 0, 7 do
+                local seg = {}
+                for j = 0, 3 do
+                    local u0, u1 = (i + j / 4) * pi / 4, (i + (j + 1) / 4) * pi / 4
+                    seg[#seg + 1] = P.thick(fx.x + rad * cos(u0), fx.y + rad * sin(u0), fx.x + rad * cos(u1), fx.y + rad * sin(u1), 13)
+                end
+                put(i % 2 == 0 and "E8341C" or "FFFFFF", table.concat(seg), al)
+            end
+        end
         if not G.chases or #G.chases == 0 then return end
         local buckets, order = {}, {}
         local function add(col, path, alpha)
@@ -1076,13 +1289,11 @@ do
                 end
             end
         end
-        if G.red.path or G.red.y < RD.y0 + 50 then red_paths(free, G.red)   -- round the top: in sight
-        elseif not G.red.hidden then red_paths(clip, G.red) end
-        if G.cop then police_paths(clip, G.cop, true) end
+        if G.red.y <= RD.y1 then red_paths(free, G.red) end   -- (below the viaduct: draw_under)
+        if G.cop and G.cop.y <= RD.y1 then police_paths(G.cop.state == "up" and clip or free, G.cop, true) end
         local k = G.truck
         if k then
-            if k.path or k.y < RD.y0 + 50 then truck_paths(free, k, t)
-            elseif not k.hidden then truck_paths(clip, k, t) end
+            if k.y <= RD.y1 then truck_paths(free, k, t) end
         end
         for _, k in ipairs(order) do
             local bk = buckets[k]

@@ -117,13 +117,26 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   of the cars in the traffic is a police car (never two at once); the red car touching it gets
   a fine (BEKEURING, -1000, never below 0), and that police car puts its lights on.
   Balls on the table are drawn under the ramp, a ball riding it over it.
+  Below the viaduct (2026-12-12): the special vehicles (red car, pickup, police) no longer vanish
+  under it. They drive round the bottom in sight: down the far left outside the sling, under the
+  guide rail, along the bottom edge under the flippers, up the far right, back into an up lane
+  (drawn in the engine's new `T.draw_under` hook, under the rails and slings). Under the drain
+  (y > 1000) a vehicle saves the ball: a hard kick back up and a lifebuoy burst, +250. Elsewhere
+  below the viaduct the ball just bounces off them. Two parking bays in the dead corners under the
+  guide rails (P sign): left = the red car's (30 % of its rounds) and its jail, right = the pickup's
+  (35 %, empty only) and the police's (50 %). The police car tows a caught red car down to the
+  jail's turn-off; the red car drives into the left bay, bars come down for 8 s, then it drives on
+  (no lap for that round). After a check, or giving up, the police car goes round the bottom
+  (maybe parking) and then up the road and away under the gantry.
   The red car: hit from behind = green wave (all
   traffic x1.9, points x2, 8 s), head-on = jam (traffic x0.12, km grow), from the side it slides,
   and shoving a car off the road = BUMP BONUS. Matrix signs on the gantry: red cross over a lane
   with a wreck, 50 in a jam, green arrows in a green wave. The playfield is drawn to the exact
   lanes by `tools/pinball_road.py` (not homeAI). Test/demo: `script-message pinball-test
-  wave|jam|bump|pickup|cop|ramp|patrol|arrest`, or keys g / j / x / p / c / r / k / a (not b: that
-  is both buttons; patrol = the police car off the ramp now, arrest = one that only wants the red car).
+  wave|jam|bump|pickup|cop|ramp|patrol|arrest|park|rescue`, or keys g / j / x / p / c / r / k / a / v / d
+  (not b: that is both buttons; patrol = the police car off the ramp now, arrest = one that only
+  wants the red car, park = red car and pickup into their bays, rescue = a ball dropped on the red car
+  under the drain).
   Sound: `A.sound(name)` plays `games/sfx/<name>.wav` (paplay, else aplay) - only for a person
   playing, never in attract mode (`script-message pinball-sound on` for a demo). The effects are
   synthesised by `tools/make_sfx.py` (boost, jam, crash, honk, bonus).

@@ -769,6 +769,7 @@ local function draw(out)
             put(C.lit, table.concat(sp), 60)
         end
     end
+    if T.draw_under then T.draw_under(out, G, P, put) end    -- under the rails and slings (SPITSUUR: the bottom route)
     -- walls (one shape), posts
     -- a rail: shadow, a dark edge, the body, a light streak along the top, bolts where pieces meet
     local sh, edge, body, hi, bolts, nuts = {}, {}, {}, {}, {}, {}
