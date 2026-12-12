@@ -637,19 +637,24 @@ local function thick(ax, ay, bx, by, w)
     local l = math.sqrt(dx * dx + dy * dy)
     if l < 1e-6 then return "" end
     local nx, ny = -dy / l * w / 2, dx / l * w / 2
-    return fmt("m %d %d l %d %d %d %d %d %d ", ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny)
+    -- wound like A.circle / A.rect: libass fills nonzero, so a path wound the other way cancels
+    -- where it overlaps them (the flippers' and the ramp's round ends came out as holes)
+    return fmt("m %d %d l %d %d %d %d %d %d ", ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny, ax + nx, ay + ny)
 end
 P.thick = thick
 
-local function flipper_path(f)
+local function flipper_path(f, grow, ox, oy)
+    grow, ox, oy = grow or 0, ox or 0, oy or 0
     local c, s = math.cos(f.a), math.sin(f.a)
-    local len = f.len
-    local tx, ty = f.x + len * c, f.y + len * s
+    local x, y = f.x + ox, f.y + oy
+    local tx, ty = x + f.len * c, y + f.len * s
     local nx, ny = -s, c
-    local r0, r1 = FLIP_R + 3, FLIP_R - 4
-    return fmt("m %d %d l %d %d %d %d %d %d ", f.x + nx * r0, f.y + ny * r0, tx + nx * r1, ty + ny * r1,
-        tx - nx * r1, ty - ny * r1, f.x - nx * r0, f.y - ny * r0) .. A.circle(f.x, f.y, r0) .. A.circle(tx, ty, r1)
+    local r0, r1 = FLIP_R + 3 + grow, FLIP_R - 4 + grow
+    return fmt("m %d %d l %d %d %d %d %d %d ", x - nx * r0, y - ny * r0, tx - nx * r1, ty - ny * r1,
+        tx + nx * r1, ty + ny * r1, x + nx * r0, y + ny * r0) .. A.circle(x, y, r0) .. A.circle(tx, ty, r1)
 end
+-- light from the top left: things standing on the table cast a shadow down-right
+local SHX, SHY = 6, 8
 
 local function draw(out)
     local t = now()
@@ -680,17 +685,59 @@ local function draw(out)
         end
     end
     -- walls (one shape), posts
-    local wp = {}
+    -- a rail: shadow, a dark edge, the body, a light streak along the top, bolts where pieces meet
+    local sh, edge, body, hi, bolts, nuts = {}, {}, {}, {}, {}, {}
+    local seen = {}
+    local function bolt(x, y)
+        local k = math.floor(x / 6) .. "," .. math.floor(y / 6)
+        if seen[k] then return end
+        seen[k] = true
+        bolts[#bolts + 1] = A.circle(x, y, 7)
+        nuts[#nuts + 1] = A.circle(x - 1, y - 1, 3)
+    end
     for _, w in ipairs(walls) do
         if w.kind ~= "sling" and not (w.kind == "gate" and not w.el and G.balls[1] and G.balls[1].lane) then
-            wp[#wp + 1] = thick(w.ax, w.ay, w.bx, w.by, 8)
+            sh[#sh + 1] = thick(w.ax + SHX, w.ay + SHY, w.bx + SHX, w.by + SHY, 12)
+            edge[#edge + 1] = thick(w.ax, w.ay, w.bx, w.by, 12)
+            body[#body + 1] = thick(w.ax, w.ay, w.bx, w.by, 7)
+            hi[#hi + 1] = thick(w.ax - 1, w.ay - 2, w.bx - 1, w.by - 2, 2)
+            if (w.ax - w.bx) ^ 2 + (w.ay - w.by) ^ 2 > 900 then bolt(w.ax, w.ay); bolt(w.bx, w.by) end
         end
     end
-    for _, c in ipairs(circles) do if c.type == "post" then wp[#wp + 1] = A.circle(c.x, c.y, c.r) end end
-    put(C.wall, table.concat(wp))
-    for _, w in ipairs(walls) do
-        if w.kind == "sling" then put((w.flash or 0) > t and "FFFFFF" or C.sling, thick(w.ax, w.ay, w.bx, w.by, 10)) end
+    -- posts: a metal post in a black rubber ring
+    local pr, pm, ph = {}, {}, {}
+    for _, c in ipairs(circles) do
+        if c.type == "post" then
+            sh[#sh + 1] = A.circle(c.x + SHX, c.y + SHY, c.r + 5)
+            pr[#pr + 1] = A.circle(c.x, c.y, c.r + 5)
+            pm[#pm + 1] = A.circle(c.x, c.y, c.r)
+            ph[#ph + 1] = A.circle(c.x - c.r * 0.3, c.y - c.r * 0.35, c.r * 0.4)
+        end
     end
+    -- slingshots: a coloured plastic kicker in a rubber band
+    local sr, sb, shl, sf = {}, {}, {}, {}
+    for _, w in ipairs(walls) do
+        if w.kind == "sling" then
+            sh[#sh + 1] = thick(w.ax + SHX, w.ay + SHY, w.bx + SHX, w.by + SHY, 16) .. A.circle(w.ax + SHX, w.ay + SHY, 8) .. A.circle(w.bx + SHX, w.by + SHY, 8)
+            sr[#sr + 1] = thick(w.ax, w.ay, w.bx, w.by, 16) .. A.circle(w.ax, w.ay, 8) .. A.circle(w.bx, w.by, 8)
+            local b = thick(w.ax, w.ay, w.bx, w.by, 8)
+            if (w.flash or 0) > t then sf[#sf + 1] = b else sb[#sb + 1] = b end
+            shl[#shl + 1] = thick(w.ax - 1, w.ay - 2, w.bx - 1, w.by - 2, 2)
+        end
+    end
+    put("000000", table.concat(sh), 150)
+    put(C.wall_edge or "5E636B", table.concat(edge))
+    put(C.wall, table.concat(body))
+    put("FFFFFF", table.concat(hi), 70)
+    put(C.wall_edge or "5E636B", table.concat(bolts))
+    put("F4F6F8", table.concat(nuts), 40)
+    put("151515", table.concat(pr))
+    put("B8C0CA", table.concat(pm))
+    put("FFFFFF", table.concat(ph), 40)
+    put("1A1A1A", table.concat(sr))
+    put(C.sling, table.concat(sb))
+    put("FFFFFF", table.concat(sf))
+    put("FFFFFF", table.concat(shl), 90)
     -- lanes, saucers, teleports, kickbacks, spinners
     for _, s in ipairs(sensors) do
         if s.type == "lane" then
@@ -723,9 +770,17 @@ local function draw(out)
             if art and ART.baked and ART.baked[c.id] then
                 if fl then put("FFFFFF", A.circle(c.x, c.y, c.r + 4), 120) end
             elseif T.draw_bumper then T.draw_bumper(out, put, c, i, fl)
-            else
-                put(fl and "FFFFFF" or C.bumper, A.circle(c.x, c.y, c.r))
-                put(C.bumper_top, A.circle(c.x, c.y, c.r * 0.6))
+            else                                  -- a pop bumper: skirt, body, metal ring, cap, a shine
+                local r = c.r
+                put("000000", A.circle(c.x + SHX, c.y + SHY, r + 6), 140)
+                put(C.bumper_skirt or "E8ECF0", A.circle(c.x, c.y, r + 6), 90)
+                put(fl and "FFFFFF" or C.bumper, A.circle(c.x, c.y, r))
+                put("2A2C30", A.circle(c.x, c.y, r * 0.84))
+                put("C8CED6", A.circle(c.x, c.y, r * 0.78))
+                put(fl and "FFFFFF" or C.bumper_top, A.circle(c.x, c.y, r * 0.66))
+                put("FFFFFF", A.circle(c.x, c.y, r * 0.48), fl and 0 or 200)
+                put("FFFFFF", A.circle(c.x - r * 0.26, c.y - r * 0.3, r * 0.2), 60)
+                if fl then put("FFFFFF", A.circle(c.x, c.y, r + 14), 200) end
             end
         end
     end
@@ -738,9 +793,19 @@ local function draw(out)
         end
     end
     -- flippers
-    local fp = {}
-    for _, f in ipairs(flippers) do fp[#fp + 1] = flipper_path(f) end
+    local fs, fr, fp, fh, fc = {}, {}, {}, {}, {}
+    for _, f in ipairs(flippers) do
+        fs[#fs + 1] = flipper_path(f, 2, SHX, SHY)
+        fr[#fr + 1] = flipper_path(f, 3)                  -- the rubber round it
+        fp[#fp + 1] = flipper_path(f)
+        fh[#fh + 1] = flipper_path(f, -FLIP_R + 4, -1, -3)
+        fc[#fc + 1] = A.circle(f.x, f.y, 7)               -- the pivot
+    end
+    put("000000", table.concat(fs), 140)
+    put(C.flipper_rubber or "B81E1E", table.concat(fr))
     put(C.flipper, table.concat(fp))
+    put("FFFFFF", table.concat(fh), 110)
+    put("D6DBE2", table.concat(fc))
     -- ramps above the table: a translucent rail
     for _, r in ipairs(ramps) do
         local rp = {}
@@ -749,6 +814,17 @@ local function draw(out)
             rp[#rp + 1] = thick(a[1], a[2], c[1], c[2], 34) .. A.circle(c[1], c[2], 17)
         end
         put(C.ramp or "A080FF", table.concat(rp), 150)
+        local rails = {}
+        for i = 1, #r.path - 1 do
+            local a, c = r.path[i], r.path[i + 1]
+            local dx, dy = c[1] - a[1], c[2] - a[2]
+            local l = math.sqrt(dx * dx + dy * dy)
+            if l > 1 then
+                local nx, ny = -dy / l * 16, dx / l * 16
+                rails[#rails + 1] = thick(a[1] + nx, a[2] + ny, c[1] + nx, c[2] + ny, 3) .. thick(a[1] - nx, a[2] - ny, c[1] - nx, c[2] - ny, 3)
+            end
+        end
+        put("E8ECF4", table.concat(rails), 60)
         put("FFFFFF", thick(r.entry[1], r.entry[2], r.entry[3], r.entry[4], 4), 60)
     end
     -- balls (on a ramp: a shadow and a bit bigger, it is higher up)

@@ -135,7 +135,7 @@ do
 
     -- off the road: a car spins and slides; a fast one takes others with it
     local function crash(G, c, jx, jy, w)
-        if c.state == "drive" then
+        if c.state == "drive" or c.state == "back" then
             c.vx, c.vy, c.w = cos(c.a) * c.v, sin(c.a) * c.v, 0
             G.crashed = G.crashed + 1
         end
@@ -148,7 +148,7 @@ do
         if sp > 0 then c.vx, c.vy = c.vx * ns / sp, c.vy * ns / sp end
         c.w = c.w * math.exp(-1.5 * dt)
         c.x, c.y, c.a = c.x + c.vx * dt, c.y + c.vy * dt, c.a + c.w * dt
-        if ns < 8 and abs(c.w) < 0.4 then c.state, c.t = "wreck", now() return end
+        if (ns < 8 and abs(c.w) < 0.4) or now() - c.t > 2.5 then c.state, c.t = "wreck", now() return end
         if ns > 70 then
             for _, o in ipairs(G.cars) do
                 if o.state == "drive" and overlap(c, c.x, c.y, o, o.x, o.y, -8) then
@@ -161,6 +161,33 @@ do
                 end
             end
         end
+    end
+
+    -- a car that came to rest: still on the road, it straightens out into the nearest lane and
+    -- drives on (no jam behind it); off the road it is towed away
+    local recover, straighten
+    local function on_road(c) return c.x > RD.x0 + 10 and c.x < RD.x1 - 10 and c.y > RD.y0 and c.y < RD.y1 end
+    recover = function(G, c, t)
+        if t - c.t < 0.5 then return end
+        if not on_road(c) then c.state, c.t = "tow", t return end
+        local best, bd = 1, 1e9
+        for i, l in ipairs(LANES) do
+            if abs(l.x - c.x) < bd then best, bd = i, abs(l.x - c.x) end
+        end
+        local l = LANES[best]
+        local a1 = l.dir > 0 and pi / 2 or -pi / 2
+        local da = (a1 - c.a + pi) % (2 * pi) - pi                     -- the short way round
+        c.state, c.t, c.lane, c.dir = "back", t, best, l.dir
+        c.from_x, c.from_a, c.to_a = c.x, c.a, c.a + da
+        c.v, c.brake, c.vx, c.vy, c.w = 0, true, 0, 0, 0
+    end
+    local BACK_S = 0.7
+    straighten = function(c, t)
+        local k = min(1, (t - c.t) / BACK_S)
+        local e = k * k * (3 - 2 * k)
+        c.x = c.from_x + (LANES[c.lane].x - c.from_x) * e
+        c.a = c.from_a + (c.to_a - c.from_a) * e
+        if k >= 1 then c.state, c.a = "drive", c.dir > 0 and pi / 2 or -pi / 2 end
     end
 
     -- ── the red car ──
@@ -276,7 +303,8 @@ do
         for _, c in ipairs(G.cars) do
             if c.state == "drive" then drive(G, c, dt)
             elseif c.state == "crash" then slide(G, P, c, dt)
-            elseif c.state == "wreck" and t - c.t > 3 then c.state, c.t = "tow", t end   -- towed away
+            elseif c.state == "wreck" then recover(G, c, t)
+            elseif c.state == "back" then straighten(c, t) end
         end
         red_drive(G, P, dt)
         local keep = {}
@@ -326,7 +354,7 @@ do
                     c.cool = t + 0.25
                     local k = (sp * 0.5 + 150) * (c.truck and 0.45 or 1)
                     local jx, jy = -nx * k, -ny * k
-                    local first = c.state == "drive"
+                    local first = c.state == "drive" or c.state == "back"
                     crash(G, c, jx, jy, (rx * jy - ry * jx) / (c.len * 5) + (random() - 0.5) * 2.5)
                     if first then
                         P.add(pts(G, 300))
