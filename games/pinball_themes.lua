@@ -776,6 +776,41 @@ do
             put("F2C230", A.circle(H.x, H.y, 34 + 6 * k), math.floor(150 + 80 * k))
         end
     end
+    -- the cones (drop targets on the hard shoulder) as roadwork barriers: red/white striped boards
+    -- with a blinking amber lamp; knocked down, one lies flat and dim until the bank comes back
+    function T.draw_drop(out, put, d, t)
+        local dx, dy = d.x2 - d.x1, d.y2 - d.y1
+        local l = sqrt(dx * dx + dy * dy)
+        if l < 1 then return false end
+        local ux, uy = dx / l, dy / l
+        local nx, ny = -uy, ux
+        local function quad(a0, a1, b0, b1, ox, oy)       -- along a0..a1, across b0..b1 (px)
+            ox, oy = ox or 0, oy or 0
+            local function pt(a, b) return fmt("%d %d", d.x1 + ux * a + nx * b + ox, d.y1 + uy * a + ny * b + oy) end
+            -- wound like A.circle (nonzero fill)
+            local p = { pt(a0, b0), pt(a1, b0), pt(a1, b1), pt(a0, b1) }
+            local cross = ux * ny - uy * nx
+            if cross < 0 then p = { p[4], p[3], p[2], p[1] } end
+            return "m " .. p[1] .. " l " .. p[2] .. " " .. p[3] .. " " .. p[4] .. " "
+        end
+        if not d.up then                                  -- fallen over: flat on the road, dim
+            put("000000", quad(4, l - 4, -10, 10, 3, 4), 200)
+            put("C83A2A", quad(4, l - 4, -9, 9), 170)
+            return true
+        end
+        put("000000", quad(-2, l + 2, -8, 8, 6, 8), 140)
+        put("F4F4F0", quad(-2, l + 2, -7, 7))
+        local stripes = {}
+        for a = 0, l - 4, 14 do                            -- diagonal-ish red bands
+            stripes[#stripes + 1] = quad(a, min(l + 2, a + 7), -7, 7)
+        end
+        put("D8261C", table.concat(stripes))
+        put("2A2A2A", quad(-4, -1, -9, 9) .. quad(l + 1, l + 4, -9, 9))      -- the feet
+        local on = (math.floor(t * 2.5 + d.y1 * 0.01) % 2) == 0
+        put(on and "FFB000" or "7A5410", A.circle(d.x1 + ux * 3, d.y1 + uy * 3, 6))
+        if on then put("FFB000", A.circle(d.x1 + ux * 3, d.y1 + uy * 3, 13), 200) end
+        return true
+    end
     local function lane_blocked(G, l)
         for _, c in ipairs(G.cars) do
             if (c.state == "crash" or c.state == "wreck") and abs(c.x - l.x) < LW * 0.6 and c.y > RD.y0 and c.y < RD.y1 then

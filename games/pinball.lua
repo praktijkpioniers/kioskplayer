@@ -755,7 +755,9 @@ local function draw(out)
     end
     -- targets
     local tp = {}
-    for _, d in ipairs(drops) do if d.up then tp[#tp + 1] = thick(d.x1, d.y1, d.x2, d.y2, 12) end end
+    for _, d in ipairs(drops) do
+        if not (T.draw_drop and T.draw_drop(out, put, d, t)) and d.up then tp[#tp + 1] = thick(d.x1, d.y1, d.x2, d.y2, 12) end
+    end
     put(C.target, table.concat(tp))
     for _, tg in ipairs(targets) do
         put((tg.flash or 0) > t and "FFFFFF" or C.target, thick(tg.x1, tg.y1, tg.x2, tg.y2, 12))
@@ -836,10 +838,12 @@ local function draw(out)
         put(col, band(30, 0, 0), 120)
         put("DCE2EE", side(17, 4) .. side(-17, 4), 30)
         put("FFFFFF", side(-9, 2), 170)
-        -- chevrons: every 48 px along the track, moving at 140 px/s
+        -- chevrons: every 48 px along the track, moving at 140 px/s - only while a ball rides it
+        local riding = false
+        for _, b in ipairs(G.balls) do if b.ramp == r then riding = true end end
         local ch, phase = {}, (t * 140) % 48
         local k = 1
-        for s0 = phase, r.total - 10, 48 do
+        for s0 = phase, riding and r.total - 10 or -1, 48 do
             while r.len[k] < s0 and k < #r.len do k = k + 1 end
             local a, c = r.path[k], r.path[k + 1]
             local l0 = k > 1 and r.len[k - 1] or 0
