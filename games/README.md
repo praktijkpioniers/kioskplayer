@@ -92,13 +92,16 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   SPITSUUR is a motorway: 5.5 lanes (2 down on the left, 3 up on the right, a hard shoulder with
   roadworks), live traffic that keeps its distance and never crashes by itself (`T.tick`), the ball
   against turned boxes (`T.collide`, a hook in the engine's collide). A hit car spins off the road
-  and may take others with it (chain). The red car ignores every rule (weaves into gaps, sits
-  across lanes, drives against the traffic) and never crashes: hit from behind = green wave (all
+  and may take others with it (chain); a car that comes to rest on the road straightens into a lane
+  and drives on, one off the road is towed. The red car has a job: up the right carriageway on the
+  lane lines, overtaking either side and shoving a car that blocks it out of the way, a U-turn at
+  the top, down the left one, a U-turn at the bottom = a lap (RONDJE: 1000 + 250 per lap, up to
+  2500). It can't be knocked off the road, only pushed around: hit from behind = green wave (all
   traffic x1.9, points x2, 8 s), head-on = jam (traffic x0.12, km grow), from the side it slides,
   and shoving a car off the road = BUMP BONUS. Matrix signs on the gantry: red cross over a lane
   with a wreck, 50 in a jam, green arrows in a green wave. The playfield is drawn to the exact
   lanes by `tools/pinball_road.py` (not homeAI). Test/demo: `script-message pinball-test
-  wave|jam|bump`.
+  wave|jam|bump`, or keys g / j / x (not b: that is both buttons).
   Sound: `A.sound(name)` plays `games/sfx/<name>.wav` (paplay, else aplay) - only for a person
   playing, never in attract mode (`script-message pinball-sound on` for a demo). The effects are
   synthesised by `tools/make_sfx.py` (boost, jam, crash, honk, bonus).

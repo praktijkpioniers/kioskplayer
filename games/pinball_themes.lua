@@ -40,8 +40,9 @@ end
 -- tools/pinball_road.py): two lanes coming down on the left, three going up on the right, a hard
 -- shoulder with roadworks. The traffic keeps its distance and never crashes by itself. The ball
 -- does: a car it hits spins off the road, and a sliding car takes others with it.
--- The red car ignores every rule: it weaves through the gaps, likes to sit across two lanes, even
--- drives against the traffic. It never crashes, but the ball moves it:
+-- The red car does laps: up the right carriageway on the lane lines, overtaking either side and
+-- shoving whoever is in its way, a U-turn, down the left one, a U-turn: RONDJE (points). It never
+-- crashes and can't leave the road, but the ball moves it:
 --   from behind     GROENE GOLF: all traffic fast for a while, points x2
 --   from the front  FILE: all traffic crawls for a while, the jam grows (km)
 --   from the side   it slides; if it shoves a car off the road: BUMP BONUS
@@ -53,7 +54,8 @@ TH.verkeer = {
     words = { lanes_all = "A12 VRIJ!", multiball = "INHAALSTROOK!", saved = "PECHHULP!" },
     lane_labels = { "A", "1", "2" },
     help = { "Raak een auto: van de weg!", "Rode auto van achter: groene golf", "Rode auto van voren: file!",
-             "Rode auto opzij: duw hem tegen een ander", "Flitspaal links: snel = bonus", "Pylonen om: wegwerk klaar",
+             "Rode auto opzij: duw hem tegen een ander",
+             "Rode auto rijdt rondjes: elk rondje bonus", "Flitspaal links: snel = bonus", "Pylonen om: wegwerk klaar",
              "Busbaan (links): rij mee" },
 }
 do
@@ -87,8 +89,8 @@ do
         return c
     end
     local function new_red()
-        return { red = true, x = RD.x0 + LW * 3, y = 520, a = -pi / 2, len = 84, wid = 46, tilt = 0,
-                 tx = nil, ty = 520, next_t = 0, rvx = 0, rvy = 0, cool = 0, bumped = {} }
+        return { red = true, x = RD.x0 + LW * 3, y = 600, a = -pi / 2, len = 84, wid = 46, tilt = 0, dir = -1, v = 0,
+                 tx = nil, next_t = 0, rvx = 0, rvy = 0, cool = 0, bumped = {}, wait = 0 }
     end
     -- half sizes of a car's bounding box (it may be turned)
     local function ext(c)
@@ -134,10 +136,10 @@ do
     end
 
     -- off the road: a car spins and slides; a fast one takes others with it
-    local function crash(G, c, jx, jy, w)
+    local function crash(G, c, jx, jy, w, quiet)       -- quiet: the red car nudging, not the ball
         if c.state == "drive" or c.state == "back" then
             c.vx, c.vy, c.w = cos(c.a) * c.v, sin(c.a) * c.v, 0
-            G.crashed = G.crashed + 1
+            if not quiet then G.crashed = G.crashed + 1 end
         end
         c.state, c.t = "crash", now()
         c.vx, c.vy, c.w = c.vx + jx, c.vy + jy, c.w + w
@@ -219,6 +221,72 @@ do
         end
         return hit
     end
+    local red_turn
+    -- its job: up the right carriageway, round, down the left one, round: a lap. It weaves along
+    -- the lane lines, overtakes on either side, and shoves a car that's in its way.
+    local function red_cands(d)                        -- the lines (and lanes) of carriageway d
+        local c = {}
+        for i = 1, #LANES do
+            if LANES[i].dir == d then
+                c[#c + 1] = LANES[i].x
+                if LANES[i + 1] and LANES[i + 1].dir == d then        -- halfway two lanes: twice as likely
+                    c[#c + 1] = RD.x0 + LW * i; c[#c + 1] = RD.x0 + LW * i
+                end
+            end
+        end
+        return c
+    end
+    local function red_blocker(G, r, x, look)           -- the car in its way, if any
+        local y = r.y + r.dir * look
+        for _, o in ipairs(G.cars) do
+            if o.state ~= "tow" and overlap(r, x, y, o, o.x, o.y, 2) and (o.y - r.y) * r.dir > 0 then return o end
+        end
+    end
+    local function red_clear(G, r, x, look)
+        if x < RD.x0 + 26 or x > RD.x1 - 26 then return false end
+        for k = 14, look, 38 do if red_blocker(G, r, x, k) then return false end end
+        return true
+    end
+    local function red_shove(G, P, r, o)
+        if (o.shoved or 0) > now() then return end
+        o.shoved = now() + 0.8
+        local side = o.x >= r.x and 1 or -1
+        crash(G, o, side * (140 + random() * 60), r.dir * 90, side * r.dir * (1 + random()), true)
+        P.sound("honk", 0.4)
+    end
+    -- a U-turn: half an ellipse from x1 to x2, over the top (going up) or under the bottom
+    local TURN_RY, TURN_S = 55, 1.5
+    red_turn = function(G, P, r, t, dt)
+        local u = r.turn
+        local function pos(e)
+            local ph = pi * e
+            local cx = (u.x1 + u.x2) / 2
+            return cx + (u.x1 - cx) * cos(ph), u.cy + u.d * TURN_RY * sin(ph)
+        end
+        local e1 = min(1, u.e + dt / TURN_S)
+        local nx, ny = pos(e1)
+        local blocker
+        for _, o in ipairs(G.cars) do
+            if o.state ~= "tow" and overlap(r, nx, ny, o, o.x, o.y, -6) then blocker = o end
+        end
+        if blocker and u.wait < 0.6 then u.wait = u.wait + dt return end
+        if blocker then red_shove(G, P, r, blocker) end
+        u.e, u.wait = e1, 0
+        local px, py = pos(max(0, e1 - 0.02))
+        r.x, r.y = nx, ny
+        if e1 < 1 then r.a = (math.atan2 or math.atan)(ny - py, nx - px)
+        else
+            r.turn, r.dir, r.tilt, r.v, r.tx = nil, -u.d, 0, 60, u.x2
+            r.a = r.dir > 0 and pi / 2 or -pi / 2
+            if u.d > 0 then                                 -- round at the bottom: a lap
+                G.laps = (G.laps or 0) + 1
+                local p = pts(G, 1000 + 250 * min(G.laps - 1, 6))
+                P.add(p)
+                P.msg(fmt("RONDJE %d!  +%d", G.laps, p), 2.5)
+                P.sound("bonus", 0.3)
+            end
+        end
+    end
     local function red_drive(G, P, dt)
         local r, t = G.red, now()
         if r.rvx ~= 0 or r.rvy ~= 0 then                  -- shoved by the ball: a slide, then it drives on
@@ -231,39 +299,61 @@ do
             r.x, r.y = nx, ny
             if sp > 0 then r.rvx, r.rvy = r.rvx * ns / sp, r.rvy * ns / sp end
             r.tilt = 0.25 * sin(t * 22) * min(1, ns / 250)
-            r.a = -pi / 2 + r.tilt
+            r.a = (r.dir > 0 and pi / 2 or -pi / 2) + r.tilt
+            r.turn = nil                                  -- a shove ends a turn: it finds its way again
             if ns < 6 then r.rvx, r.rvy, r.next_t = 0, 0, t + 0.5 end
             return
         end
-        if t > r.next_t or not r.tx then                  -- a new gap to aim for: often across a lane line
-            local cands = {}
-            for i = 1, #LANES do cands[#cands + 1] = LANES[i].x end
-            for i = 1, #LANES - 1 do cands[#cands + 1] = RD.x0 + LW * i; cands[#cands + 1] = RD.x0 + LW * i end
-            cands[#cands + 1] = RD.x1 - 27                                 -- the hard shoulder, why not
-            r.ty = RD.y0 + 170 + random() * (RD.y1 - RD.y0 - 320)
-            r.tx = cands[random(#cands)]
-            for _ = 1, 5 do                                                -- rather one that's free
-                local x = cands[random(#cands)]
-                if red_free(G, r, x, r.y) then r.tx = x break end
-            end
-            r.next_t = t + 1.2 + random() * 2.3
+        if r.turn then return red_turn(G, P, r, t, dt) end
+        local d = r.dir
+        local function base() return d > 0 and pi / 2 or -pi / 2 end
+        -- at the end of its carriageway: turn round onto the other one (at the bottom: a lap, points)
+        if (d < 0 and r.y < RD.y0 + 120) or (d > 0 and r.y > RD.y1 - 120) then
+            local cands = red_cands(-d)
+            r.turn = { t = t, x1 = r.x, x2 = cands[random(#cands)], cy = r.y, d = d, e = 0, wait = 0 }
+            return red_turn(G, P, r, t, dt)
         end
-        local dx = max(-160 * dt, min(160 * dt, r.tx - r.x))
+        -- where to drive: on a lane line of its own carriageway, now and then another one
+        local cands = red_cands(d)
+        local own = false
+        for _, x in ipairs(cands) do if r.tx == x then own = true end end
+        if t > r.next_t or not own then
+            r.tx = cands[random(#cands)]
+            r.next_t = t + 2 + random() * 2.5
+        end
+        -- something in front: overtake, left or right, wherever there's room
+        if not red_clear(G, r, r.x, 90) then
+            local best, bd = nil, 1e9
+            for _, x in ipairs(cands) do
+                if abs(x - r.x) > 4 and red_clear(G, r, x, 90) and abs(x - r.x) < bd then best, bd = x, abs(x - r.x) end
+            end
+            if best then r.tx, r.next_t = best, t + 1.5 + random() end
+        end
+        local dx = max(-170 * dt, min(170 * dt, r.tx - r.x))
         local vx = 0
         if abs(dx) > 0.01 then
-            if red_free(G, r, r.x + dx, r.y) then r.x, vx = r.x + dx, dx / dt
+            if red_free(G, r, r.x + dx, r.y) or r.wait > 0.6 then r.x, vx = r.x + dx, dx / dt
             else r.next_t = min(r.next_t, t + 0.3) end
         end
-        local dy = max(-70 * dt, min(70 * dt, r.ty - r.y))
-        if abs(dy) > 0.01 and red_free(G, r, r.x, r.y + dy) then r.y = r.y + dy end
-        r.tilt = r.tilt + (max(-0.3, min(0.3, vx * 0.0021)) - r.tilt) * min(1, dt * 7)
-        r.a = -pi / 2 + r.tilt
+        -- forwards, faster than the traffic; stuck behind someone a moment: shove him out of the way
+        local want = 150 * max(0.6, min(1.3, G.flow))
+        local blocker = red_blocker(G, r, r.x, 14)
+        if blocker then
+            r.v, r.wait = 0, r.wait + dt
+            if r.wait > 0.6 then red_shove(G, P, r, blocker) end
+        else
+            r.wait = 0
+            r.v = min(want, r.v + 260 * dt)
+            r.y = r.y + d * r.v * dt
+        end
+        r.tilt = r.tilt + (max(-0.3, min(0.3, vx * 0.0021 * -d)) - r.tilt) * min(1, dt * 7)
+        r.a = base() + r.tilt
     end
 
     -- ── the game ──
     function T.reset(G, P)
         setup(P)
-        G.km, G.flash_t, G.crashed, G.chain, G.bumps = 0, 0, 0, 0, 0
+        G.km, G.flash_t, G.crashed, G.chain, G.bumps, G.laps = 0, 0, 0, 0, 0, 0
         G.flow, G.wave_until, G.jam_until, G.bump_t = 1, 0, 0, -10
         G.cars, G.spawn = {}, {}
         G.red = new_red()
@@ -387,8 +477,8 @@ do
         end
     end
 
-    -- script-message pinball-test wave|jam|bump, or keys g / j / b: the effects on demand (testing, showing)
-    T.test_keys = { g = "wave", j = "jam", b = "bump" }
+    -- script-message pinball-test wave|jam|bump, or keys g / j / x: the effects on demand (testing, showing)
+    T.test_keys = { g = "wave", j = "jam", x = "bump" }   -- not b: b = both buttons
     function T.test(G, P, what)
         local t, r = now(), G.red
         if what == "wave" then G.wave_until, G.jam_until = t + 8, 0; P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
@@ -584,7 +674,7 @@ do
             sh("FFB020", A.rect(x - 200, 975, math.floor(400 * left / 8), 14))
         else
             out[#out + 1] = A.text(x, 810, 5, 36, "FF7A1A", fmt("FILE: %d km", G.km or 0))
-            out[#out + 1] = A.text(x, 856, 5, 32, "D0D8E8", fmt("van de weg: %d", G.crashed or 0))
+            out[#out + 1] = A.text(x, 856, 5, 32, "D0D8E8", fmt("van de weg: %d   rondjes: %d", G.crashed or 0, G.laps or 0))
         end
     end
     -- without art: the road drawn (the art is tools/pinball_road.py)

@@ -926,7 +926,7 @@ function P.run(theme)
     mp.register_script_message("pinball-sound", function(v) SOUND_ATTRACT = v == "on" end)
     mp.register_script_message("pinball-test", function(what) if T.test then T.test(G, P, what) end end)
     -- demo keys (letters: they survive RustDesk): s = sound in attract mode on/off, and the theme's
-    -- tests (SPITSUUR: g = green wave, j = jam, b = bump the red car)
+    -- tests (SPITSUUR: g = green wave, j = jam, x = bump the red car)
     local keys = { s = function() SOUND_ATTRACT = not SOUND_ATTRACT; message(SOUND_ATTRACT and "GELUID AAN" or "GELUID UIT", 1.5) end }
     for k, what in pairs(T.test_keys or {}) do keys[k] = function() if T.test then T.test(G, P, what) end end end
     A.run{ name = theme.name, update = update, draw = draw, press = press, backdrop = not ART and theme.colours.backdrop or false, keys = keys,
