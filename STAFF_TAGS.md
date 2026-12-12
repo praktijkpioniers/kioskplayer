@@ -25,7 +25,7 @@ on the web page's tag list as `admin <action>`.
 | action | what it does |
 |---|---|
 | `themes:on` / `off` / `toggle` | seasonal theming (off also ends a forced preview, `themes_force`); shared with the room |
-| `arcade:on` / `off` / `toggle` | the arcade menu (`games` = `arcade:toggle`): right (red) = next game, left (green) = start |
+| `arcade:on` / `off` / `toggle` | the arcade menu (`games` = `arcade:toggle`): left / right scroll, both buttons together = start |
 | `game:<name>` | that game at once |
 | `admin:toggle` | the admin screen (below); only from the player's own `admin_tags` |
 | `power:on` / `off` / `toggle` | the screen off: video and arcade stopped, blanked (in hardware when `blank_mode` can), buttons and visitors' tags ignored, kept in config.json (`power_on`) over a restart. **Only from the player's own `admin_tags`** (see below) |
@@ -52,12 +52,19 @@ Only a tag in the player's own `admin_tags` with `admin:toggle` opens it (the re
 - Couple it: a language (nl, en, de, fr and the languages this screen has), a staff function
   (themes, arcade, power, admin), or nothing. A language and a function exclude each other.
 - **The rule: every change waits for the OK, a staff tag shown again** (`admin:*` in this
-  player's own `admin_tags`; a fresh read, away >= 5 s, so one lying on the reader doesn't count;
-  within 60 s). A screen left open only shows things. Reading another tag drops the choice.
-  Later features (the video, subtitles, counts) go through the same pending -> approve -> apply.
-- Buttons: left GREEN = choose, right RED = next, RED held 0.8 s = back (first page: close). The
-  bar at the bottom says what they do now. It closes by itself after `games_timeout_s` (90) without
-  a button or a tag, with a staff tag when nothing is pending, or both buttons held 3 s.
+  player's own `admin_tags`; a fresh read, not the same tag still lying on the reader; within
+  60 s). A screen left open only shows things. Reading another tag drops the choice.
+  The player's own settings go through the same pending -> approve -> apply: the volume (new
+  setting `volume`, 0-100) and which video plays. Themes on/off, the arcade and screen off are
+  done at once from its menu, as their staff tags would.
+- Layout (2026-12-12, René): top half = what plays now (the video, the volume, seasonal themes)
+  on the left and a menu to change it on the right (Volume, Video kiezen, Seizoensthema,
+  Arcade openen, Scherm uit, Sluiten); bottom half = "Tags instellen: houd een tag voor de lezer"
+  - a tag held to the reader shows its card and its choices there (optional).
+- Buttons: left / right scroll, both together = choose (on letting go); while a choice waits for
+  the staff tag, both = cancel. The bar at the bottom says so. It closes by itself after
+  `games_timeout_s` (90) without a button or a tag, with a staff tag when nothing is pending,
+  Sluiten, or both buttons held 3 s.
 - Changes are saved in config.json only (`rfid_tags` / `admin_tags`); writing to the registry
   waits for track's write side (above). An `admin:*` tag itself can't be inspected there (it is the
   OK key); edit those on the web page.

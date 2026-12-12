@@ -53,6 +53,36 @@ local pad_seen = (tonumber(mp.get_opt("arcade-pad") or "") or 0) > 0 and 0 or -1
 function A.has_pad() return pad_seen > -1e9 end
 function A.dir() return (A.down("right") and 1 or 0) - (A.down("left") and 1 or 0) end
 
+-- the bar that says so: green ◀ and red ▶ scroll, both = <what>
+function A.menu_hint(out, y, what)
+    out[#out + 1] = A.shape("30C040", A.circle(A.W / 2 - 520, y, 26))
+    out[#out + 1] = A.shape("E03030", A.circle(A.W / 2 - 450, y, 26))
+    out[#out + 1] = A.text(A.W / 2 - 400, y, 4, 40, "E0E0F0", "◀ ▶  bladeren")
+    out[#out + 1] = A.shape("30C040", A.circle(A.W / 2 + 60, y, 26))
+    out[#out + 1] = A.text(A.W / 2 + 92, y, 4, 40, "E0E0F0", "+")
+    out[#out + 1] = A.shape("E03030", A.circle(A.W / 2 + 150, y, 26))
+    out[#out + 1] = A.text(A.W / 2 + 200, y, 4, 40, "FFD828", "samen = " .. what)
+end
+
+-- menus with two buttons (menu.lua, admin.lua): left / right scroll, both together = select.
+-- Acting on letting go tells them apart: a press that overlapped the other button is a chord
+-- and selects once, when both are up again; any other press scrolls. Returns press, release for
+-- the game table. (Both held 3 s still leaves, in gamemode.py.)
+function A.menu_buttons(scroll, select)
+    local chord = false
+    local function press(side)
+        if A.held.left and A.held.right then chord = true end
+    end
+    local function release(side, held)
+        if chord then
+            if not (A.held.left or A.held.right) then chord = false; select() end
+            return
+        end
+        scroll(side == "left" and -1 or 1)
+    end
+    return press, release
+end
+
 -- ── drawing helpers (paths are strings; concatenate many into one shape) ──
 local fmt = string.format
 function A.rect(x, y, w, h)
@@ -244,6 +274,13 @@ function A.run(game)
     end
     for _, k in ipairs({ "LEFT", "a" }) do bind(k, p .. "left-" .. k, button("left"), { complex = true }) end
     for _, k in ipairs({ "RIGHT", "l" }) do bind(k, p .. "right-" .. k, button("right"), { complex = true }) end
+    -- the player's two buttons, sent as messages (gamemode.py), not as emulated keys: mpv lets
+    -- only one emulated key be down, so a second keydown would release the first and the two
+    -- buttons together (a menu's choose, a brake) could never be seen
+    local btn = { left = button("left"), right = button("right") }
+    mp.register_script_message("arcade-button", function(side, ev)
+        if btn[side] and (ev == "down" or ev == "up") then btn[side]({ event = ev }) end
+    end)
     -- game controllers: see the top
     local TWO = { dpad_left = "left", left_stick_left = "left", left_shoulder = "left", left_trigger = "left",
                   dpad_right = "right", left_stick_right = "right", right_shoulder = "right", right_trigger = "right" }

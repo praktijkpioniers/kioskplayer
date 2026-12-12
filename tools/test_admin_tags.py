@@ -246,4 +246,28 @@ m.state, m._admin_pending = "IDLE", None
 m._admin_set(json.dumps({"tag": "0000000600", "lang": "nl"}))
 check("no admin screen: nothing pends", m._admin_pending, None)
 
+# the admin screen's settings: volume and video wait for a staff tag too; themes etc. at once
+def infos(): return [json.loads(a[2]) for a in sent if a[:2] == ("script-message", "admin-info")]
+m.state, m.games.name, m._admin_pending = "GAME", "admin", None
+m.videos = [Path("/v/Een film.mp4"), Path("/v/Andere film.mp4")]; m.active_video = 0
+set_calls = []
+m.renderer.ipc.set_property = lambda k, v: set_calls.append((k, v))
+m._admin_set(json.dumps({"setting": "volume", "value": 60}))
+check("volume: pending, not applied", (infos()[-1]["pending"], m.cfg.get("volume", 100), set_calls), ("Volume 60 %", 100, []))
+clock[0] += 6; kp.time.time = lambda: clock[0]
+m._handle_tag("0000000500", dict(reader))
+check("volume approved: saved and set", (m.cfg["volume"], json.loads(kp.CONFIG_PATH.read_text())["volume"], set_calls[-1], infos()[-1]["saved"]),
+      (60, 60, ("volume", 60), "Volume 60 %"))
+m._admin_set(json.dumps({"setting": "video", "value": 1}))
+clock[0] += 6
+m._handle_tag("0000000500", dict(reader))
+check("video approved: the active video", (m.active_video, infos()[-1]["video"]), (1, "Andere film"))
+m._admin_set(json.dumps({"setting": "volume", "value": 400}))
+check("a bad volume is refused", m._admin_pending, None)
+th = m.cfg.get("themes_enabled", True)
+m._admin_set(json.dumps({"do": "themes:toggle"}))
+check("themes from the menu: at once", (m.cfg.get("themes_enabled"), infos()[-1]["themes"]), (not th, not th))
+m._admin_set(json.dumps({"do": "admin:toggle"}))
+check("only themes/arcade/power from the menu", m.state, "GAME")
+
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)

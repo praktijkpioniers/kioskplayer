@@ -1,7 +1,7 @@
 """Game mode: the screen as a small arcade (games/*.lua, drawn by mpv), switched on by a staff tag.
 
 The player stays in charge; a game only draws and reads the two buttons:
-  open_menu()   the arcade menu (games/menu.lua): right = the next game, left = start it
+  open_menu()   the arcade menu (games/menu.lua): left/right scroll, both = start
   start(name)   load games/<name>.lua into the running mpv (load-script) and pause the backdrop
   button(side, down)  the GPIO buttons as keydown / keyup LEFT / RIGHT
   stop()        script-message game-stop: the game removes its drawing and ends itself
@@ -171,8 +171,11 @@ class GameMode:
         self.leave = False
 
     def _key(self, cmd: str, side: str) -> None:
+        """A button down/up to the game: as a script-message (arcade.lua), since mpv's emulated keys
+        allow one key down at a time and both buttons together would never arrive."""
         try:
-            self.ipc.command(cmd, self.keys.get(side, "RIGHT"))
+            self.ipc.command("script-message", "arcade-button", self.keys.get(side, "RIGHT").lower(),
+                             "down" if cmd == "keydown" else "up")
         except Exception as ex:
             self.log(f"GAME {cmd} not sent: {ex!r}")
 

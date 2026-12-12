@@ -249,12 +249,14 @@ A staff tag switches a screen into an arcade (STAFF_TAGS.md):
     "admin_tags": {"0008215582": "arcade:toggle"}   the arcade menu; the tag again: back to normal
     "admin_tags": {"0008215583": "game:snake"}      straight to that game
 
-The menu (`games/menu.lua`) lists `games` (those with a file): right (red) = the next, left
-(green) = start; the last line, STOPPEN, goes back. It gets the list as script-opts
+The menu (`games/menu.lua`) lists `games` (those with a file): left / right scroll, both
+buttons together = start (A.menu_buttons); the last line, STOPPEN, goes back. It gets the list as script-opts
 (`arcade-games=a+b+c`, `arcade-pick=<played last>`), set before it loads, and answers
 `script-message game-pick <name>` ("" = stop). In the arcade the video stops, the backdrop is paused
-(60 fps), themes are hidden, and the two GPIO buttons go to the game as keydown/keyup
-(`games_keys`: subtitle = LEFT, play = RIGHT). Back to normal: the tag again, STOPPEN,
+(60 fps), themes are hidden, and the two GPIO buttons go to the game as
+`script-message arcade-button left|right down|up` (`games_keys`: subtitle = LEFT, play = RIGHT;
+not mpv's keydown/keyup: mpv lets one emulated key be down at a time, so both together never
+arrived). Back to normal: the tag again, STOPPEN,
 `games_timeout_s` (90) without a press, both buttons held 3 s in the menu (in a game: back to the
 menu), or **any visitor's tag** (the screen is theirs; their language is then chosen).
 The game says `game-started` and `game-result {...}` (logged now; later: per tag to a server).
@@ -265,8 +267,8 @@ Tests: `python3 tools/test_gamemode.py` (no mpv); `python3 tools/e2e_games.py <r
 
 The same pattern for staff: `admin:toggle` opens `games/admin.lua`; the player sends each tag
 read as `script-message admin-card <json>`, the screen answers `admin-set <json>` (pending until a
-staff tag approves it, see STAFF_TAGS.md). `game.release(side, held_s)` in arcade.lua gives it
-long presses (RED held 0.8 s = back).
+staff tag approves it, see STAFF_TAGS.md), and gets the player's state as `admin-info <json>`
+(asked with `admin-hello`): the video, the volume, themes. Buttons as in the menu.
 
 ### 'Cloud' / personalised content: what it would take
 

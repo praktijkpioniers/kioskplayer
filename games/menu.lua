@@ -1,5 +1,5 @@
--- The arcade menu: what a staff tag opens (gamemode.py open_menu). Right (red) = the next game,
--- left (green) = start it. The last line, STOPPEN, takes the screen back to the player (as does the staff tag
+-- The arcade menu: what a staff tag opens (gamemode.py open_menu). Left / right scroll, both
+-- together start the game (A.menu_buttons). The last line, STOPPEN, takes the screen back to the player (as does the staff tag
 -- again, or nobody pressing a button for games_timeout_s). In a game, both buttons held 3 s come
 -- back here.
 -- The player gives the games as script-opts: arcade-games=a+b+c ("+": mpv splits script-opts on commas; only those with a .lua file) and
@@ -54,15 +54,9 @@ local game = { name = "menu", backdrop = "0C0C1A" }
 
 function game.reset() chosen = nil end
 
-function game.press(side)
-    if chosen then return end                          -- already on its way
-    if side == "right" then
-        sel = sel % STOP + 1
-    else
-        chosen, chosen_t = sel, A.now()
-        A.sound("bonus")
-    end
-end
+game.press, game.release = A.menu_buttons(
+    function(d) if not chosen then sel = (sel - 1 + d) % STOP + 1 end end,
+    function() if not chosen then chosen, chosen_t = sel, A.now(); A.sound("bonus") end end)
 
 -- a controller: up/down move, A (or Start) chooses; Back leaves (arcade.lua's default)
 function game.pad(name, ev)
@@ -118,10 +112,7 @@ function game.draw(out)
         return
     end
     -- the kiosk's buttons: left is green, right is red
-    out[#out + 1] = A.shape("30C040", A.circle(W / 2 - 420, H - 70, 26))
-    out[#out + 1] = A.text(W / 2 - 380, H - 70, 4, 40, "60F070", "GROEN: starten")
-    out[#out + 1] = A.shape("E03030", A.circle(W / 2 + 80, H - 70, 26))
-    out[#out + 1] = A.text(W / 2 + 120, H - 70, 4, 40, "FF7070", "ROOD: volgende")
+    A.menu_hint(out, H - 70, "starten")
     out[#out + 1] = A.text(W / 2, H - 25, 5, 24, "7878A0", "in een spel: beide knoppen 3 s vasthouden = terug naar dit menu")
 end
 

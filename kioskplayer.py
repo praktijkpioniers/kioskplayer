@@ -189,6 +189,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # "binnen" de linie; extra audio tracks marked "variant" in <name>.languages.json): which cut
     # to play; "" = the plain one. Later chosen per visitor, not here.
     "story_variant": "",
+    # sound volume of the player, 0-100 (mpv's volume; the admin screen can change it)
+    "volume": 100,
     # an ordinary keyboard as the two buttons (for testing without GPIO, e.g. a VM): key names
     # per button; "play" = the RED button (button_pin), "subtitle" = the GREEN one. Read through
     # the tag reader's keyboard listener (needs rfid_enabled and the 'input' group); a tag reader's
@@ -197,8 +199,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
     # language, here on the screen without asking the registry: {"0004123456": "themes:toggle", ...}.
     # Actions (STAFF_TAGS.md): themes:on|off|toggle (seasonal theming; shared with the room like the
-    # web page's theme settings); arcade:on|off|toggle (the arcade menu: right = next game, left =
-    # start; "games" = arcade:toggle), game:<name> (that game at once); power:on|off|toggle (the
+    # web page's theme settings); arcade:on|off|toggle (the arcade menu: left/right scroll,
+    # both = start; "games" = arcade:toggle), game:<name> (that game at once); power:on|off|toggle (the
     # screen off and deaf to buttons and visitors' tags until switched on again, kept over a
     # restart). The registry may answer {"action": ...} for a staff tag too, but never power:
     # EM tags clone trivially. The same actions come in on the control port ("action <a>": the
@@ -598,6 +600,7 @@ class MpvRenderer:
     }
 
     def __init__(self, cfg: dict[str, Any]):
+        self.volume = max(0, min(100, int(cfg.get("volume", 100) or 0)))
         self.cfg = cfg
         self.ipc_path = str(cfg.get("mpv_ipc_path", "/tmp/museum_player_mpv.sock"))
         self.mpv_bin = str(cfg.get("mpv_binary", "mpv"))
@@ -660,6 +663,7 @@ class MpvRenderer:
             "--idle=yes",
             "--image-display-duration=inf",
             "--loop-file=no",
+            f"--volume={self.volume}",
             f"--log-file={str(MPV_LOG_PATH)}",
         ]
         if ENGINE_LUA.exists():
@@ -1555,9 +1559,13 @@ class App:
             d = json.loads(str(raw))
         except ValueError:
             d = {}
-        if not isinstance(d, dict) or d.get("cancel") or not d.get("tag"):
+        if isinstance(d, dict) and d.get("do"):          # themes / arcade / power: at once, as their tags
+            self._admin_do(str(d["do"]))
+            return
+        if not isinstance(d, dict) or d.get("cancel") or not (d.get("tag") or d.get("setting")):
             self._admin_pending = None
             log("ADMIN-SCREEN choice dropped")
+            self._send_admin_info()
             return
         what = self._admin_describe(d)
         if not what:
@@ -1565,12 +1573,25 @@ class App:
             return
         self.games.last_press = time.time()
         self._admin_pending = (time.time(), d)
+        if d.get("setting"):
+            log(f"ADMIN-SCREEN {what} waits for a staff tag")
+            self._send_admin_info(pending=what)
+            return
         log(f"ADMIN-SCREEN tag {d['tag']}: {what} waits for a staff tag")
         reg = self.__dict__.get("_admin_reg", {}).get(self.registry_id(d["tag"]) or self.tag_key(d["tag"]))
         self._send_admin_card(str(d["tag"]), reg[1] if reg else {"status": "off"}, pending=what)
 
     def _admin_describe(self, d: dict) -> str:
         """What a choice does, in words ("" = not a valid choice)."""
+        if d.get("setting") == "volume":
+            v = d.get("value")
+            return f"Volume {int(v)} %" if isinstance(v, (int, float)) and 0 <= v <= 100 else ""
+        if d.get("setting") == "video":
+            v = d.get("value")
+            vids = getattr(self, "videos", []) or []
+            return f"Video: {vids[int(v)].stem}" if isinstance(v, (int, float)) and 0 <= int(v) < len(vids) else ""
+        if d.get("setting"):
+            return ""
         if d.get("lang"):
             lang = mlang.norm_lang(str(d["lang"]))
             ok = lang and lang != "off" and re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]{1,8})*", lang)
@@ -1588,6 +1609,9 @@ class App:
         if time.time() - pend[0] > self.ADMIN_PENDING_S:
             log(f"ADMIN-SCREEN choice too old, not saved (staff tag {by})")
             d = pend[1]
+            if d.get("setting"):
+                self._send_admin_info(saved="Te laat: niet opgeslagen")
+                return True
             reg = self.__dict__.get("_admin_reg", {}).get(self.registry_id(d["tag"]) or self.tag_key(d["tag"]))
             self._send_admin_card(str(d["tag"]), reg[1] if reg else {"status": "off"}, saved="Te laat: niet opgeslagen")
             return True
@@ -1597,6 +1621,8 @@ class App:
 
     def _admin_apply(self, d: dict) -> None:
         """Save a coupling in config.json. A language and a staff action exclude each other."""
+        if d.get("setting"):
+            return self._admin_apply_setting(d)
         tag = str(d.get("tag") or "").strip()
         self.games.last_press = time.time()
         rid, tk = self.registry_id(tag), self.tag_key(tag)
@@ -1630,6 +1656,58 @@ class App:
         log(f"ADMIN-SCREEN tag {tag}: {saved}")
         cache = self.__dict__.get("_admin_reg", {}).get(rid or tk)
         self._send_admin_card(tag, cache[1] if cache else {"status": "off"}, saved)
+
+    def _admin_apply_setting(self, d: dict) -> None:
+        """An approved setting of the player itself: volume, or which video plays."""
+        what = self._admin_describe(d)
+        if d["setting"] == "volume":
+            self.cfg["volume"] = int(d["value"])
+            try:
+                self.renderer.ipc.set_property("volume", int(d["value"]))
+            except Exception:
+                pass
+        elif d["setting"] == "video":
+            self.active_video = int(d["value"])
+            self.cfg["active_video"] = self.active_video
+        saved = what
+        try:
+            save_config(self.cfg)
+        except Exception as ex:
+            log(f"ADMIN-SCREEN config not saved: {ex!r}")
+            saved = "NIET opgeslagen (fout)"
+        log(f"ADMIN-SCREEN {saved}")
+        self._send_admin_info(saved=saved)
+
+    def _admin_do(self, action: str) -> None:
+        """A function chosen in the admin screen's menu: done at once, as its staff tag would."""
+        a = self.admin_action(action)
+        if a not in ("themes:toggle", "arcade:on", "power:off"):
+            log(f"ADMIN-SCREEN do refused: {action!r}")
+            return
+        self._admin_pending = None
+        if a == "arcade:on":                            # from here: the arcade menu replaces this screen
+            log("ADMIN-SCREEN -> arcade")
+            self.enter_game(None)
+            self._publish_state()
+            return
+        self.do_action(a, src="admin screen")
+        if self.state == "GAME" and self.games.name == ADMIN:
+            self._send_admin_info()
+
+    def _send_admin_info(self, pending: str = "", saved: str = "") -> None:
+        """What the admin screen shows at the top: the video, the volume, themes, power."""
+        if not (self.state == "GAME" and self.games.name == ADMIN):
+            return
+        vids = getattr(self, "videos", []) or []
+        i = self.active_video % len(vids) if vids else 0
+        info = {"video": vids[i].stem if vids else "", "video_i": i, "videos": [v.stem for v in vids],
+                "volume": int(self.cfg.get("volume", 100) or 0),
+                "themes": bool(self.cfg.get("themes_enabled", True)),
+                "mode": str(self.cfg.get("play_mode", "VIDEO")), "pending": pending, "saved": saved}
+        try:
+            self.renderer.ipc.command("script-message", "admin-info", json.dumps(info))
+        except Exception as ex:
+            log(f"ADMIN-SCREEN info not sent: {ex!r}")
 
     def _publish_state(self) -> None:
         """How this screen stands, for the web page's /api/state (and so Home Assistant):
@@ -2924,6 +3002,8 @@ class App:
                 args = ev.get("args") or []
                 if args and args[0] == "admin-set":
                     self._admin_set(args[1] if len(args) > 1 else "")
+                elif args and args[0] == "admin-hello":
+                    self._send_admin_info()
                 elif not self.games.message(args):
                     self.themes.message(args)
                 continue

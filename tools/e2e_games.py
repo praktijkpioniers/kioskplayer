@@ -3,7 +3,7 @@
 #     python3 tools/e2e_games.py <repo dir> <empty temp dir>
 # An admin arcade tag opens the arcade menu (games/menu.lua in the running mpv): right = next,
 # left = start; the tag again, STOPPEN, a visitor's tag, the time-out and both buttons held 3 s
-# (a game: to the menu; the menu: out) end it; buttons become keydown/keyup; game messages reach
+# (a game: to the menu; the menu: out) end it; buttons become arcade-button messages; game messages reach
 # the player.
 import os, queue, subprocess, sys, time
 from pathlib import Path
@@ -64,7 +64,12 @@ def started():
 
 def press(side, wait=0.6):
     app.games.button(side, True); time.sleep(0.1); app.games.button(side, False); pump(wait)
-RIGHT, LEFT = "play", "subtitle"                  # games_keys: the play button is RIGHT (next), subtitle LEFT (start)
+RIGHT, LEFT = "play", "subtitle"                  # games_keys: the play button is RIGHT, subtitle LEFT
+
+def both(wait=0.6):
+    """the two buttons together (menus: choose), let go one after the other"""
+    app.games.button(RIGHT, True); time.sleep(0.1); app.games.button(LEFT, True); time.sleep(0.15)
+    app.games.button(RIGHT, False); time.sleep(0.05); app.games.button(LEFT, False); pump(wait)
 
 app._handle_tag("0000000201", dict(reader))
 pump(1.0)
@@ -72,15 +77,15 @@ expect("admin arcade tag: the menu", (app.state, app.games.name), ("GAME", "menu
 expect("themes hidden", Themes.mode, "hidden")
 expect("backdrop paused", ipc.get_property("pause"), True)
 expect("the menu runs (it said so)", started(), ["{'game': 'menu'}"])
-press(RIGHT, 0.2); press(LEFT, 1.2)
-expect("right = next, left = start: the second game", app.games.name, "snake")
+press(RIGHT, 0.2); press(RIGHT, 0.2); press(LEFT, 0.2); both(1.2)
+expect("right, right, left = the second game; both = start it", app.games.name, "snake")
 expect("the menu ended itself", "[menu] menu stopped" in (S / "mpv.log").read_text(), True)
 expect("a button press counts as play (no time-out)", app.games.tick(time.time()), True)
 
 app.games.button("play", True); app.games.button("subtitle", True); pump(3.3)
 app.games.button("play", False); app.games.button("subtitle", False); pump(1.0)
 expect("both buttons held 3 s in a game: back to the menu", app.games.name, "menu")
-press(LEFT, 1.2)
+both(1.2)
 expect("the menu opened on the game played last", app.games.name, "snake")
 
 app._handle_tag("0000000201", dict(reader, id="r2")); pump(0.5)
@@ -89,7 +94,7 @@ expect("backdrop no longer paused", ipc.get_property("pause"), False)
 
 app._handle_tag("0000000201", dict(reader, id="r3")); pump(1.0)
 for _ in range(2): press(RIGHT, 0.2)            # it opens on snake (played last): 2 more = STOPPEN
-press(LEFT, 1.0)
+both(1.0)
 expect("STOPPEN (the last line): back to normal", app.state, "IDLE")
 
 app._handle_tag("0000000202", dict(reader)); pump(1.0)
@@ -103,8 +108,9 @@ app._handle_tag("0000000201", dict(reader, id="r4")); pump(1.0)
 app.games.button("play", True); app.games.button("subtitle", True)
 pump(3.3)
 expect("both buttons held 3 s in the menu: back to normal", app.state, "IDLE")
-ups = [l for l in (S / "mpv.log").read_text().splitlines() if "Run command: keyup" in l]
-expect("held keys released in mpv (keyup LEFT and RIGHT)", sorted(l.split('"')[1] for l in ups[-2:]), ["LEFT", "RIGHT"])
+ups = [l for l in (S / "mpv.log").read_text().splitlines() if "arcade-button" in l and '"up"' in l]
+expect("held buttons released in the game (arcade-button left/right up)",
+       sorted(("left" if '"left"' in l else "right") for l in ups[-2:]), ["left", "right"])
 
 app._handle_tag("0000000201", dict(reader, id="r5")); pump(1.0)
 expect("started again", app.state, "GAME")
@@ -123,15 +129,16 @@ app._handle_tag("0000000209", dict(reader, id="a1")); pump(1.0)
 expect("admin tag: the admin screen", (app.state, app.games.name), ("GAME", "admin"))
 app._handle_tag("0000000301", dict(reader, id="a2")); pump(0.6)
 expect("a visitor's tag there: shown, not chosen", (app.state, chosen), ("GAME", ["de"]))
-press(LEFT, 0.3); press(RIGHT, 0.3); press(LEFT, 0.6)      # Taal kiezen, the 2nd language, choose
+both(0.3); press(RIGHT, 0.3); both(0.6)          # Taal kiezen, the 2nd language, choose
 expect("the choice waits", (app._admin_pending or (0, None))[1], {"tag": "0000000301", "lang": "en"})
 expect("not saved yet", app.rfid_tags.get("301"), "de")
 pump(5.2)
 app._handle_tag("0000000209", dict(reader, id="a1")); pump(0.6)
 expect("the staff tag again: saved, the screen stays", (app.rfid_tags.get("301"), app.state), ("en", "GAME"))
-app.games.button("play", True); time.sleep(0.9); app.games.button("play", False); pump(0.3)   # red long: back
-app.games.button("play", True); time.sleep(0.9); app.games.button("play", False); pump(0.6)   # red long: close
-expect("red held twice: closed", app.state, "IDLE")
+for _ in range(3): press(RIGHT, 0.2)            # the tag's lines: Taal, Functie, wissen, Klaar
+both(0.3)                                        # Klaar: back to the menu (on Volume)
+press(LEFT, 0.2); both(0.8)                      # left wraps to Sluiten; both = close
+expect("Klaar, then Sluiten: closed", app.state, "IDLE")
 err = [l for l in (S / "mpv.log").read_text().splitlines() if "Lua error" in l or "[e][" in l and "ipc" not in l]
 expect("no Lua errors (admin)", err, [])
 
