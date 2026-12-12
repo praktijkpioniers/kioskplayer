@@ -58,7 +58,7 @@ TH.verkeer = {
              "Rode auto opzij: duw hem tegen een ander",
              "Rode auto rijdt rondjes: elk rondje bonus",
              "Pick-up: laadt je bal naar de kuil = multibal", "Flitspaal links: snel = bonus", "Pylonen om: wegwerk klaar",
-             "Busbaan (rechts erin): rij mee", "Wegnummer bovenin rond: weg vrij!" },
+             "Busbaan (rechts erin): politie erachteraan", "Wegnummer bovenin rond: weg vrij!" },
 }
 do
     local T = TH.verkeer
@@ -148,7 +148,7 @@ do
         c.state, c.t = "crash", now()
         c.vx, c.vy, c.w = c.vx + jx, c.vy + jy, c.w + w
     end
-    local recover, straighten
+    local recover, straighten, chase_tick
     local function on_road(c) return c.x > RD.x0 + 10 and c.x < RD.x1 - 10 and c.y > RD.y0 and c.y < RD.y1 end
     local function slide(G, P, c, dt)
         local sp = sqrt(c.vx * c.vx + c.vy * c.vy)
@@ -537,8 +537,45 @@ do
     end
 
     -- ── the game ──
+    -- ── the bus lane (the ramp): a ball on it is driving where it mustn't. It slows down, and a
+    -- police car comes up the ramp behind it and chases it all the way; off the end, it's got away.
+    local CHASE_V, CHASE_MIN = 430, 380                 -- the ball's ride on the bus lane (normally 650+)
+    local function ramp_at(r, s)                         -- point and heading at distance s along a ramp
+        s = max(0, min(r.total, s))
+        local prev = 0
+        for i, l in ipairs(r.len) do
+            if s <= l or i == #r.len then
+                local a, b = r.path[i], r.path[i + 1]
+                local f = l > prev and (s - prev) / (l - prev) or 1
+                return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, (math.atan2 or math.atan)(b[2] - a[2], b[1] - a[1])
+            end
+            prev = l
+        end
+    end
+    local function chase_start(G, P, b, r)
+        b.rv, b.rv_min = CHASE_V, CHASE_MIN
+        G.chases = G.chases or {}
+        G.chases[#G.chases + 1] = { b = b, r = r, s = -110, len = 62, wid = 32, x = r.path[1][1], y = r.path[1][2], a = 0 }
+        P.msg("BUSBAAN!  POLITIE!", 2)
+        P.sound("honk", 0.3)
+    end
+    chase_tick = function(G, P, dt)
+        if not G.chases then return end
+        local keep = {}
+        for _, ch in ipairs(G.chases) do
+            local b, r = ch.b, ch.r
+            if b.ramp == r then                         -- on its tail, but never quite there
+                ch.s = min(b.rs - 78, ch.s + b.rv * 1.25 * dt)
+            else ch.s = ch.s + 700 * dt end             -- it got away: the police car goes off the end
+            ch.x, ch.y, ch.a = ramp_at(r, ch.s)
+            if ch.s < r.total + 40 then keep[#keep + 1] = ch end
+        end
+        G.chases = keep
+    end
+
     function T.reset(G, P)
         setup(P)
+        G.chases, G.fines = {}, 0
         roll(G, P, "A12")
         G.km, G.flash_t, G.crashed, G.chain, G.bumps, G.laps = 0, 0, 0, 0, 0, 0
         G.flow, G.wave_until, G.jam_until, G.bump_t = 1, 0, 0, -10
@@ -577,6 +614,11 @@ do
                 local k = G.truck
                 if k.path and l.dir > 0 then free = false end   -- the pickup is coming down there
                 if not k.hidden and abs(k.x - c.x) < LW * 0.8 and abs(k.y - c.y) < (k.len + c.len) / 2 + 30 then free = false end
+                if free and not c.truck and random() < 0.1 then
+                    local cops = false
+                    for _, o in ipairs(G.cars) do if o.police and o.state ~= "tow" then cops = true end end
+                    if not cops then c.police, c.col, c.v0 = true, "F4F4F0", 120 + random() * 25 end
+                end
                 if free then
                     G.cars[#G.cars + 1] = c; n = n + 1
                     G.spawn[i] = 1.8 + random() * 4.8
@@ -590,6 +632,21 @@ do
             elseif c.state == "back" then straighten(c, t, dt) end
         end
         red_drive(G, P, dt)
+        -- the red car touching a police car: fined (once per police car; it puts its lights on)
+        local r = G.red
+        if not r.hidden then
+            for _, c in ipairs(G.cars) do
+                if c.police and not c.fined and c.state ~= "tow" and overlap(r, r.x, r.y, c, c.x, c.y, 2) then
+                    c.fined = t
+                    local f = min(G.score or 0, 1000)
+                    P.add(-f)
+                    G.fines = (G.fines or 0) + 1
+                    P.msg(f > 0 and fmt("BEKEURING!  -%d", f) or "BEKEURING!", 2.5)
+                    P.sound("jam", 0.4)
+                end
+            end
+        end
+        chase_tick(G, P, dt)
         truck_drive(G, P, dt)
         truck_tick(G, P)
         local keep = {}
@@ -688,7 +745,7 @@ do
     end
 
     -- script-message pinball-test wave|jam|bump, or keys g / j / x: the effects on demand (testing, showing)
-    T.test_keys = { g = "wave", j = "jam", x = "bump", p = "pickup" }   -- not b: b = both buttons
+    T.test_keys = { g = "wave", j = "jam", x = "bump", p = "pickup", c = "cop", r = "ramp" }   -- not b: b = both buttons
     function T.test(G, P, what)
         local t, r = now(), G.red
         if what == "wave" then G.wave_until, G.jam_until = t + 8, 0; P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
@@ -696,6 +753,24 @@ do
         elseif what == "pickup" then                      -- as if the ball hit the empty pickup
             if not G.truck.load then
                 for _, b in ipairs(G.balls) do if not b.held and not b.lane then truck_load(G, P, b) break end end
+            end
+        elseif what == "cop" then                         -- a police car just in front of the red car
+            if not r.hidden and not r.path then
+                local best, bd = 1, 1e9
+                for i, l in ipairs(LANES) do if l.dir == r.dir and abs(l.x - r.x) < bd then best, bd = i, abs(l.x - r.x) end end
+                local c = new_car(best, r.y + r.dir * 150, G.flow)
+                c.truck, c.len, c.wid, c.police, c.col, c.v0, c.v = false, 80, 42, true, "F4F4F0", 40, 40
+                G.cars[#G.cars + 1] = c
+            end
+        elseif what == "ramp" then                        -- a loose ball onto the bus lane, as if shot up it
+            local rp = P.el("busbaan")
+            for _, b in ipairs(G.balls) do
+                if rp and not b.held and not b.ramp then
+                    b.lane, b.launch_t = nil, nil
+                    b.ramp, b.rs, b.rv = rp, 0, 900
+                    T.on.busbaan(G, P, rp)
+                    break
+                end
             end
         elseif what == "bump" then r.bumped = {}; r.rvx, r.rvy = (r.x < 300 and 1 or -1) * 420, 0; P.sound("honk", 0.3) end
     end
@@ -712,8 +787,10 @@ do
                 P.msg(fmt("GEFLITST! %d km/u", math.floor(v / 10)), 2)
             end
         end,
-        busbaan = function(G, P) P.msg("BUSBAAN!", 1.5) end,
-        busbaan_done = function(G, P) P.add(1000); G.km = max(0, (G.km or 0) - 2); P.msg("FILE OMZEILD!", 2) end,
+        busbaan = function(G, P, r)                     -- the ball that's just gone onto it
+            for _, b in ipairs(G.balls) do if b.ramp == r and b.rs == 0 then chase_start(G, P, b, r) end end
+        end,
+        busbaan_done = function(G, P) P.add(1000); G.km = max(0, (G.km or 0) - 2); P.msg("ONTSNAPT!  FILE OMZEILD", 2) end,
     }
     T.on.ramp_done = function(G, P, r) if r.id == "busbaan" then T.on.busbaan_done(G, P) end end
 
@@ -734,7 +811,26 @@ do
     end
     local function box(c, u0, u1, v0, v1) return poly(c, { u0, v0, u1, v0, u1, v1, u0, v1 }) end
     -- one car into the colour buckets (each colour = one ASS event for all cars)
+    -- a Dutch police car: white, blue and orange side bands, a light bar (flashing when it's after
+    -- someone). sh: shadow offset (higher up on the ramp: further)
+    local function police_paths(add, c, flashing, sh)
+        local l, w = c.len / 2, c.wid / 2
+        local body = { l - 9, -w, l, -w + 9, l, w - 9, l - 9, w, -l + 6, w, -l, w - 6, -l, -w + 6, -l + 6, -w }
+        add("000000", poly(c, body, sh or 5, (sh or 5) + 2), 150)
+        add("F4F4F0", poly(c, body))
+        add("1F4FA8", box(c, -l + 4, l - 10, -w, -w + w * 0.3) .. box(c, -l + 4, l - 10, w - w * 0.3, w))   -- blue bands
+        add("F08A1C", box(c, -l + 4, l - 10, -w + w * 0.3, -w + w * 0.42) .. box(c, -l + 4, l - 10, w - w * 0.42, w - w * 0.3))
+        add("26303A", poly(c, { l * 0.22, -w + 5, l * 0.52, -w + 8, l * 0.52, w - 8, l * 0.22, w - 5 })
+            .. box(c, -l * 0.66, -l * 0.46, -w + 7, w - 7))
+        local on = math.floor(now() * 7) % 2 == 0
+        local lit, dim = "3C8CFF", "1A2C55"
+        add(flashing and (on and lit or dim) or "4A5A80", box(c, -l * 0.1, l * 0.06, -w + 5, -1))
+        add(flashing and (on and dim or lit) or "4A5A80", box(c, -l * 0.1, l * 0.06, 1, w - 5))
+        if flashing and on then add("3C8CFF", poly(c, { 0, -w - 10, 12, -w - 2, 0, -w + 4, -12, -w - 2 }), 140) end
+        add("FFF2B0", box(c, l - 4, l, -w + 3, -w + 9) .. box(c, l - 4, l, w - 9, w - 3))
+    end
     local function car_paths(add, c, braking)
+        if c.police then return police_paths(add, c, c.fined ~= nil) end
         local l, w = c.len / 2, c.wid / 2
         local body = { l - 9, -w, l, -w + 9, l, w - 9, l - 9, w, -l + 6, w, -l, w - 6, -l, -w + 6, -l + 6, -w }
         add("000000", poly(c, body, 5, 7), 150)                                   -- the shadow
@@ -833,6 +929,21 @@ do
         put(on and "FFB000" or "7A5410", A.circle(d.x1 + ux * 3, d.y1 + uy * 3, 6))
         if on then put("FFB000", A.circle(d.x1 + ux * 3, d.y1 + uy * 3, 13), 200) end
         return true
+    end
+    function T.draw_fg(out, G, P, put)
+        if not G.chases or #G.chases == 0 then return end
+        local buckets, order = {}, {}
+        local function add(col, path, alpha)
+            local k = col .. (alpha or 0)
+            if not buckets[k] then buckets[k] = { col = col, alpha = alpha or 0, p = {} }; order[#order + 1] = k end
+            local bk = buckets[k]; bk.p[#bk.p + 1] = path
+        end
+        for _, ch in ipairs(G.chases) do if ch.s > 0 then police_paths(add, ch, true, 10) end end
+        for _, k in ipairs(order) do
+            local bk = buckets[k]
+            out[#out + 1] = fmt("{\\an7\\pos(%d,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+                TX, bgr(bk.col), bk.alpha, table.concat(bk.p))
+        end
     end
     local function lane_blocked(G, l)
         for _, c in ipairs(G.cars) do

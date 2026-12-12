@@ -387,10 +387,10 @@ end
 local function ride(b, h)
     local r = b.ramp
     b.rs = b.rs + b.rv * h
-    b.rv = math.max(650, b.rv - 120 * h)
+    b.rv = math.max(b.rv_min or 650, b.rv - 120 * h)     -- a theme may slow a ride down (b.rv_min)
     if b.rs >= r.total then
         local p = r.path[#r.path]
-        b.x, b.y, b.ramp = p[1], p[2], nil
+        b.x, b.y, b.ramp, b.rv_min = p[1], p[2], nil, nil
         local ev = r.exit_v or { 0, 300 }
         b.vx, b.vy = ev[1], ev[2]
         for k in pairs(b) do if type(k) == "string" and k:sub(1, 3) == "rs_" then b[k] = nil end end
@@ -880,6 +880,24 @@ local function draw(out)
     put(C.flipper, table.concat(fp))
     put("FFFFFF", table.concat(fh), 110)
     put("D6DBE2", table.concat(fc))
+    -- balls (on a ramp: a shadow and a bit bigger, it is higher up). Those on the table go under
+    -- the ramps, those riding one over them.
+    local function draw_balls(riding)
+        local bp, hp, sh = {}, {}, {}
+        for _, b in ipairs(G.balls) do
+            if not b.hidden and (b.ramp ~= nil) == riding then   -- hidden: a theme carries it (SPITSUUR's pickup)
+                local rr = b.ramp and R * 1.2 or R
+                if b.ramp then sh[#sh + 1] = A.circle(b.x + 8, b.y + 10, R) end
+                bp[#bp + 1] = A.circle(b.x, b.y, rr)
+                hp[#hp + 1] = A.circle(b.x - 4, b.y - 5, rr * 0.36)
+            end
+        end
+        if #bp == 0 then return end
+        put("000000", table.concat(sh), 140)
+        put(C.ball or "D8DCE4", table.concat(bp))
+        put(C.ball_hi or "FFFFFF", table.concat(hp))
+    end
+    draw_balls(false)
     -- ramps above the table: a raised track - its shadow on the table, a dark rim, the translucent
     -- deck, chrome rails, a shine, and chevrons drifting the way the ball rides
     for _, r in ipairs(ramps) do
@@ -931,19 +949,7 @@ local function draw(out)
         put("FFFFFF", table.concat(ch), 140)
         put("FFFFFF", thick(r.entry[1], r.entry[2], r.entry[3], r.entry[4], 4), 60)
     end
-    -- balls (on a ramp: a shadow and a bit bigger, it is higher up)
-    local bp, hp, sh = {}, {}, {}
-    for _, b in ipairs(G.balls) do
-        if not b.hidden then                               -- out of sight: a theme carries it (SPITSUUR's pickup)
-            local rr = b.ramp and R * 1.2 or R
-            if b.ramp then sh[#sh + 1] = A.circle(b.x + 8, b.y + 10, R) end
-            bp[#bp + 1] = A.circle(b.x, b.y, rr)
-            hp[#hp + 1] = A.circle(b.x - 4, b.y - 5, rr * 0.36)
-        end
-    end
-    put("000000", table.concat(sh), 140)
-    put(C.ball or "D8DCE4", table.concat(bp))
-    put(C.ball_hi or "FFFFFF", table.concat(hp))
+    draw_balls(true)                                       -- the ones riding a ramp: over it
     A.objects = A.objects + #walls + #G.balls + #L.elements
     if T.draw_fg then T.draw_fg(out, G, P, put) end
 

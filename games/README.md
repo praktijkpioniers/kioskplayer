@@ -107,12 +107,18 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   that lane when there's room). Hit it empty again while the pothole holds a ball: it loads this
   one and the pothole lets its ball go. Multiball without a limit. Hit full, it only gets bumped.
   No ball loose on the table: the pothole's (else the pickup's) ball comes back into play.
+  The bus lane (the ramp) is no place for a ball: on it, the ball slows down (ride 430 px/s, not
+  650+; the engine's `b.rv_min`), and a police car comes up behind it, lights flashing, on its tail
+  all the way (drawn in `draw_fg`, over the ramp). Off the end: ONTSNAPT, +1000. Now and then one
+  of the cars in the traffic is a police car (never two at once); the red car touching it gets
+  a fine (BEKEURING, -1000, never below 0), and that police car puts its lights on.
+  Balls on the table are drawn under the ramp, a ball riding it over it.
   The red car: hit from behind = green wave (all
   traffic x1.9, points x2, 8 s), head-on = jam (traffic x0.12, km grow), from the side it slides,
   and shoving a car off the road = BUMP BONUS. Matrix signs on the gantry: red cross over a lane
   with a wreck, 50 in a jam, green arrows in a green wave. The playfield is drawn to the exact
   lanes by `tools/pinball_road.py` (not homeAI). Test/demo: `script-message pinball-test
-  wave|jam|bump|pickup`, or keys g / j / x / p (not b: that is both buttons).
+  wave|jam|bump|pickup|cop|ramp`, or keys g / j / x / p / c / r (not b: that is both buttons).
   Sound: `A.sound(name)` plays `games/sfx/<name>.wav` (paplay, else aplay) - only for a person
   playing, never in attract mode (`script-message pinball-sound on` for a demo). The effects are
   synthesised by `tools/make_sfx.py` (boost, jam, crash, honk, bonus).
