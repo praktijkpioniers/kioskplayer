@@ -195,7 +195,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # per button; "play" = the RED button (button_pin), "subtitle" = the GREEN one. Read through
     # the tag reader's keyboard listener (needs rfid_enabled and the 'input' group); a tag reader's
     # own keys never count. {} = off.
-    "keyboard_buttons": {"play": ["KEY_RIGHT", "KEY_R"], "subtitle": ["KEY_LEFT", "KEY_G"]},
+    "keyboard_buttons": {"play": ["KEY_RIGHT", "KEY_R"], "subtitle": ["KEY_LEFT", "KEY_G"],
+                         "both": ["KEY_DOWN", "KEY_B"]},     # both: the two at once (over remote desktop
+                                                             # two held keys don't arrive together)
     # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
     # language, here on the screen without asking the registry: {"0004123456": "themes:toggle", ...}.
     # Actions (STAFF_TAGS.md): themes:on|off|toggle (seasonal theming; shared with the room like the
@@ -2012,25 +2014,32 @@ class App:
         return (a if has("audio", a) else None), (s if has("sub", s) else None)
 
     def _keyboard_buttons(self, cfg: dict[str, Any]) -> dict[int, str]:
-        """keyboard_buttons as {key code: "play" | "subtitle"}; unknown names are logged and skipped."""
+        """keyboard_buttons as {key code: "play" | "subtitle" | "both"}; unknown names are logged and skipped."""
         out: dict[int, str] = {}
         kb = cfg.get("keyboard_buttons", DEFAULT_CONFIG["keyboard_buttons"]) or {}
+        if isinstance(kb, dict) and "both" not in kb:      # a config from before "both": add its keys
+            kb = dict(kb, both=DEFAULT_CONFIG["keyboard_buttons"]["both"])
         for button, names in (kb.items() if isinstance(kb, dict) else []):
-            if button not in ("play", "subtitle"):
-                log(f"keyboard_buttons: unknown button {button!r} (play or subtitle)")
+            if button not in ("play", "subtitle", "both"):
+                log(f"keyboard_buttons: unknown button {button!r} (play, subtitle or both)")
                 continue
             for name in ([names] if isinstance(names, str) else names or []):
                 code = tagreader.KEY_CODES.get(str(name).upper())
                 if code is None:
                     log(f"keyboard_buttons: unknown key {name!r}")
+                elif button == "both" and code in out:       # (a key the config gives a button keeps it)
+                    continue
                 else:
                     out[code] = button
         return out
 
     def _on_button_key(self, code: int, down: bool) -> None:
-        """A keyboard key standing in for a button: the same events as the GPIO pin's."""
-        io = self.io if self._key_buttons.get(code) == "play" else self.sub_io
-        (io._on_down if down else io._on_up)()
+        """A keyboard key standing in for a button: the same events as the GPIO pin's. "both" =
+        the two buttons pressed and let go together (a menu's choose, chess: held = options)."""
+        b = self._key_buttons.get(code)
+        ios = [self.io, self.sub_io] if b == "both" else [self.io if b == "play" else self.sub_io]
+        for io in ios:
+            (io._on_down if down else io._on_up)()
 
     def _story_variant(self) -> str:
         """Which cut of a film with story variants to play ("buiten", "binnen"; "" = the plain

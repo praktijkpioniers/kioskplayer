@@ -334,6 +334,16 @@ function A.run(game)
     end
     for _, k in ipairs({ "LEFT", "a" }) do bind(k, p .. "left-" .. k, button("left"), { complex = true }) end
     for _, k in ipairs({ "RIGHT", "l" }) do bind(k, p .. "right-" .. k, button("right"), { complex = true }) end
+    -- both at once, as one key (a desktop window, remote desktop: two held keys don't arrive together)
+    local left, right = button("left"), button("right")
+    for _, k in ipairs({ "DOWN", "b" }) do
+        bind(k, p .. "both-" .. k, function(e)
+            if e.event == "repeat" then return end
+            if e.event == "up" then right(e); left(e)
+            elseif e.event == "down" then left(e); right(e)
+            else left({ event = "down" }); right({ event = "down" }); right({ event = "up" }); left({ event = "up" }) end
+        end, { complex = true })
+    end
     -- the player's two buttons, sent as messages (gamemode.py), not as emulated keys: mpv lets
     -- only one emulated key be down, so a second keydown would release the first and the two
     -- buttons together (a menu's choose, a brake) could never be seen

@@ -42,6 +42,15 @@ without a press, both buttons held 3 s in the menu (in a game: back to the menu)
 tag. The arcade is only reachable with a staff tag (or the control port below). The tag again and
 STOPPEN start the film at once, on from where it was; the time-out goes back to what was there.
 
+## A keyboard as the buttons (`keyboard_buttons`)
+
+Any keyboard that isn't a tag reader stands in for the two buttons: `KEY_RIGHT` / `KEY_R` = play
+(red), `KEY_LEFT` / `KEY_G` = subtitle (green), and `KEY_DOWN` / `KEY_B` = **both at once** (a
+menu's choose, chess: held = its options). Over remote desktop (RustDesk) two held keys don't
+arrive together, hence the one key. A config.json from before "both" gets its keys added, unless
+it already uses them. In a desktop mpv window (games run with `--script`) arcade.lua binds the
+same: LEFT / a, RIGHT / l, DOWN / b.
+
 ## The admin screen (`admin:toggle`)
 
 Only a tag in the player's own `admin_tags` with `admin:toggle` opens it (the registry can't:

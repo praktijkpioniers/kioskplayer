@@ -198,5 +198,21 @@ rdr.grabbed = True; keys.clear()
 trk.feed(rdr, _time.time(), 106, 1)
 check("a reader's keys are never buttons", keys, [])
 check("key names", (tagreader.KEY_CODES["KEY_R"], tagreader.KEY_CODES["KEY_G"], tagreader.KEY_CODES["KEY_LEFT"]), (19, 34, 105))
+# the "both" key: the two buttons pressed and let go together
+class FakeIo:
+    def __init__(self, n): self.n = n
+    def _on_down(self): presses.append((self.n, "down"))
+    def _on_up(self): presses.append((self.n, "up"))
+presses: list = []
+ab = object.__new__(kp.App)
+ab.io, ab.sub_io = FakeIo("play"), FakeIo("subtitle")
+ab._key_buttons = ab._keyboard_buttons(dict(kp.DEFAULT_CONFIG))
+ab._on_button_key(tagreader.KEY_CODES["KEY_DOWN"], True); ab._on_button_key(tagreader.KEY_CODES["KEY_DOWN"], False)
+check("both key: the two buttons down, then both up", presses,
+      [("play", "down"), ("subtitle", "down"), ("play", "up"), ("subtitle", "up")])
+check("both key on B too", ab._key_buttons.get(tagreader.KEY_CODES["KEY_B"]), "both")
+old = ab._keyboard_buttons({"keyboard_buttons": {"play": ["KEY_RIGHT", "KEY_DOWN"], "subtitle": ["KEY_LEFT"]}})
+check("a config from before 'both': the both keys added, its own keys kept",
+      (old.get(tagreader.KEY_CODES["KEY_B"]), old.get(tagreader.KEY_CODES["KEY_DOWN"])), ("both", "play"))
 print("ALL OK" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)
