@@ -189,6 +189,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # "binnen" de linie; extra audio tracks marked "variant" in <name>.languages.json): which cut
     # to play; "" = the plain one. Later chosen per visitor, not here.
     "story_variant": "",
+    # an ordinary keyboard as the two buttons (for testing without GPIO, e.g. a VM): key names
+    # per button; "play" = the RED button (button_pin), "subtitle" = the GREEN one. Read through
+    # the tag reader's keyboard listener (needs rfid_enabled and the 'input' group); a tag reader's
+    # own keys never count. {} = off.
+    "keyboard_buttons": {"play": ["KEY_RIGHT", "KEY_R"], "subtitle": ["KEY_LEFT", "KEY_G"]},
     # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
     # language, here on the screen without asking the registry: {"0004123456": "themes:toggle", ...}.
     # Actions (STAFF_TAGS.md): themes:on|off|toggle (seasonal theming; shared with the room like the
@@ -907,9 +912,11 @@ class App:
         self.power_on = bool(cfg.get("power_on", True))
         self.tag_readers: Optional[tagreader.TagReaders] = None
         if cfg.get("rfid_enabled", True):
+            self._key_buttons = self._keyboard_buttons(cfg)
             self.tag_readers = tagreader.TagReaders(
                 on_tag=lambda tag, info: self._tag_q.put((tag, info)), log=log,
-                state_file=self.rfid_state_dir / "rfid_readers.json").start()
+                state_file=self.rfid_state_dir / "rfid_readers.json",
+                on_key=self._on_button_key, button_keys=self._key_buttons).start()
 
 
 
@@ -1852,6 +1859,27 @@ class App:
         has = lambda ty, i: i is not None and any(t.get("type") == ty and t.get("id") == i
                                                   and not t.get("external") for t in tl)
         return (a if has("audio", a) else None), (s if has("sub", s) else None)
+
+    def _keyboard_buttons(self, cfg: dict[str, Any]) -> dict[int, str]:
+        """keyboard_buttons as {key code: "play" | "subtitle"}; unknown names are logged and skipped."""
+        out: dict[int, str] = {}
+        kb = cfg.get("keyboard_buttons", DEFAULT_CONFIG["keyboard_buttons"]) or {}
+        for button, names in (kb.items() if isinstance(kb, dict) else []):
+            if button not in ("play", "subtitle"):
+                log(f"keyboard_buttons: unknown button {button!r} (play or subtitle)")
+                continue
+            for name in ([names] if isinstance(names, str) else names or []):
+                code = tagreader.KEY_CODES.get(str(name).upper())
+                if code is None:
+                    log(f"keyboard_buttons: unknown key {name!r}")
+                else:
+                    out[code] = button
+        return out
+
+    def _on_button_key(self, code: int, down: bool) -> None:
+        """A keyboard key standing in for a button: the same events as the GPIO pin's."""
+        io = self.io if self._key_buttons.get(code) == "play" else self.sub_io
+        (io._on_down if down else io._on_up)()
 
     def _story_variant(self) -> str:
         """Which cut of a film with story variants to play ("buiten", "binnen"; "" = the plain
