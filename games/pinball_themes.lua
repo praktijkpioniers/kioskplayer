@@ -41,7 +41,8 @@ end
 -- shoulder with roadworks. The traffic keeps its distance and never crashes by itself. The ball
 -- does: a car it hits spins off the road, and a sliding car takes others with it.
 -- The red car does laps: up the right carriageway on the lane lines, overtaking either side and
--- shoving whoever is in its way, a U-turn, down the left one, a U-turn: RONDJE (points). It never
+-- shoving whoever is in its way, round the curved top, down the left one, under the viaduct and
+-- out of sight, back up on the right: RONDJE (points). It never
 -- crashes and can't leave the road, but the ball moves it:
 --   from behind     GROENE GOLF: all traffic fast for a while, points x2
 --   from the front  FILE: all traffic crawls for a while, the jam grows (km)
@@ -121,7 +122,7 @@ do
                 if o.lane == c.lane then consider(o, o.v) end
             else consider(o, 0) end
         end
-        consider(G.red, 0)
+        if not G.red.hidden then consider(G.red, 0) end
         return best, lv
     end
     local function drive(G, c, dt)
@@ -221,7 +222,6 @@ do
         end
         return hit
     end
-    local red_turn
     -- its job: up the right carriageway, round, down the left one, round: a lap. It weaves along
     -- the lane lines, overtakes on either side, and shoves a car that's in its way.
     local function red_cands(d)                        -- the lines (and lanes) of carriageway d
@@ -254,41 +254,51 @@ do
         crash(G, o, side * (140 + random() * 60), r.dir * 90, side * r.dir * (1 + random()), true)
         P.sound("honk", 0.4)
     end
-    -- a U-turn: half an ellipse from x1 to x2, over the top (going up) or under the bottom
-    local TURN_RY, TURN_S = 55, 1.5
-    red_turn = function(G, P, r, t, dt)
-        local u = r.turn
-        local function pos(e)
-            local ph = pi * e
-            local cx = (u.x1 + u.x2) / 2
-            return cx + (u.x1 - cx) * cos(ph), u.cy + u.d * TURN_RY * sin(ph)
+    -- the way round at the top: up past the gantry, along the table's curved top (inside the wall),
+    -- down onto the left carriageway. A list of points, driven at the car's speed.
+    local ARC_X, ARC_Y, ARC_R = 320, 320, 255             -- the outline's arc (r 300) less half a car
+    local function top_path(x1, y1, x2, y2)
+        local function ang(x) return math.acos(max(-0.98, min(0.98, (x - ARC_X) / ARC_R))) end
+        local p = { { x1, y1 } }
+        local a1, a2 = ang(x1), ang(x2)
+        local n = math.ceil((a2 - a1) / 0.07)
+        for k = 0, n do
+            local a = a1 + (a2 - a1) * k / n
+            p[#p + 1] = { ARC_X + ARC_R * cos(a), ARC_Y - ARC_R * sin(a) }
         end
-        local e1 = min(1, u.e + dt / TURN_S)
-        local nx, ny = pos(e1)
+        p[#p + 1] = { x2, y2 }
+        return p
+    end
+    local function follow(G, P, r, t, dt)                 -- along r.path; false when at its end
+        local u = r.path
+        local function at(s)
+            local p = u.pts
+            for k = 1, #p - 1 do
+                local dx, dy = p[k + 1][1] - p[k][1], p[k + 1][2] - p[k][2]
+                local l = sqrt(dx * dx + dy * dy)
+                if s <= l or k == #p - 1 then
+                    local f = l > 0 and min(1, s / l) or 1
+                    return p[k][1] + dx * f, p[k][2] + dy * f, (math.atan2 or math.atan)(dy, dx), s > l
+                end
+                s = s - l
+            end
+        end
+        local s1 = u.s + 150 * max(0.6, min(1.3, G.flow)) * dt
+        local nx, ny, a, done = at(s1)
         local blocker
         for _, o in ipairs(G.cars) do
             if o.state ~= "tow" and overlap(r, nx, ny, o, o.x, o.y, -6) then blocker = o end
         end
-        if blocker and u.wait < 0.6 then u.wait = u.wait + dt return end
+        if blocker and u.wait < 0.6 then u.wait = u.wait + dt return true end
         if blocker then red_shove(G, P, r, blocker) end
-        u.e, u.wait = e1, 0
-        local px, py = pos(max(0, e1 - 0.02))
-        r.x, r.y = nx, ny
-        if e1 < 1 then r.a = (math.atan2 or math.atan)(ny - py, nx - px)
-        else
-            r.turn, r.dir, r.tilt, r.v, r.tx = nil, -u.d, 0, 60, u.x2
-            r.a = r.dir > 0 and pi / 2 or -pi / 2
-            if u.d > 0 then                                 -- round at the bottom: a lap
-                G.laps = (G.laps or 0) + 1
-                local p = pts(G, 1000 + 250 * min(G.laps - 1, 6))
-                P.add(p)
-                P.msg(fmt("RONDJE %d!  +%d", G.laps, p), 2.5)
-                P.sound("bonus", 0.3)
-            end
-        end
+        u.s, u.wait, r.x, r.y = s1, 0, nx, ny
+        local da = (a - r.a + pi) % (2 * pi) - pi                     -- turn smoothly onto the heading
+        r.a = r.a + da * min(1, dt * 9)
+        return not done
     end
     local function red_drive(G, P, dt)
         local r, t = G.red, now()
+        if r.path or r.hidden then r.rvx, r.rvy = 0, 0 end  -- round the top, under the viaduct: on rails
         if r.rvx ~= 0 or r.rvy ~= 0 then                  -- shoved by the ball: a slide, then it drives on
             local sp = sqrt(r.rvx * r.rvx + r.rvy * r.rvy)
             local ns = max(0, sp - 480 * dt)
@@ -300,19 +310,36 @@ do
             if sp > 0 then r.rvx, r.rvy = r.rvx * ns / sp, r.rvy * ns / sp end
             r.tilt = 0.25 * sin(t * 22) * min(1, ns / 250)
             r.a = (r.dir > 0 and pi / 2 or -pi / 2) + r.tilt
-            r.turn = nil                                  -- a shove ends a turn: it finds its way again
             if ns < 6 then r.rvx, r.rvy, r.next_t = 0, 0, t + 0.5 end
             return
         end
-        if r.turn then return red_turn(G, P, r, t, dt) end
+        if r.path then                                    -- round the top
+            if follow(G, P, r, t, dt) then return end
+            r.path, r.dir, r.tilt, r.v, r.tx, r.a = nil, 1, 0, 80, r.x, pi / 2
+        end
+        if r.hidden then                                  -- under the viaduct: a round out of sight
+            if t < r.hidden then return end
+            local cands = red_cands(-1)
+            r.hidden, r.dir, r.a, r.tilt, r.v = nil, -1, -pi / 2, 0, 120
+            r.x, r.y, r.tx = cands[random(#cands)], RD.y1 + r.len / 2 + 6, nil
+            G.laps = (G.laps or 0) + 1
+            local p = pts(G, 1000 + 250 * min(G.laps - 1, 6))
+            P.add(p)
+            P.msg(fmt("RONDJE %d!  +%d", G.laps, p), 2.5)
+            P.sound("bonus", 0.3)
+        end
         local d = r.dir
         local function base() return d > 0 and pi / 2 or -pi / 2 end
-        -- at the end of its carriageway: turn round onto the other one (at the bottom: a lap, points)
-        if (d < 0 and r.y < RD.y0 + 120) or (d > 0 and r.y > RD.y1 - 120) then
-            local cands = red_cands(-d)
-            r.turn = { t = t, x1 = r.x, x2 = cands[random(#cands)], cy = r.y, d = d, e = 0, wait = 0 }
-            return red_turn(G, P, r, t, dt)
+        if d < 0 and r.y < RD.y0 + 60 then                -- at the top: round the curve
+            local cands = red_cands(1)
+            r.path = { pts = top_path(r.x, r.y, cands[random(#cands)], RD.y0 + 110), s = 0, wait = 0 }
+            return
         end
+        if d > 0 and r.y > RD.y1 + r.len / 2 + 6 then       -- gone under the viaduct
+            r.hidden = t + 2
+            return
+        end
+        local below = d > 0 and r.y > RD.y1 - 90          -- heading for the viaduct: straight on
         -- where to drive: on a lane line of its own carriageway, now and then another one
         local cands = red_cands(d)
         local own = false
@@ -331,6 +358,7 @@ do
         end
         local dx = max(-170 * dt, min(170 * dt, r.tx - r.x))
         local vx = 0
+        if below then dx = 0 end
         if abs(dx) > 0.01 then
             if red_free(G, r, r.x + dx, r.y) or r.wait > 0.6 then r.x, vx = r.x + dx, dx / dt
             else r.next_t = min(r.next_t, t + 0.3) end
@@ -455,6 +483,7 @@ do
             end
         end
         local r = G.red
+        if r.hidden or r.y > RD.y1 then return end     -- under the viaduct
         local hit, sp, nx, ny, lu = hit_car(P, b, r)
         if hit and t > r.cool then
             r.cool = t + 0.5
@@ -582,12 +611,16 @@ do
                 end
             end
         end
-        red_paths(clip, G.red)
+        if G.red.path or G.red.y < RD.y0 + 50 then red_paths(free, G.red)   -- round the top: in sight
+        elseif not G.red.hidden then red_paths(clip, G.red) end
         for _, k in ipairs(order) do
             local bk = buckets[k]
             if bk.clip then
                 out[#out + 1] = fmt("{\\an7\\pos(%d,0)\\clip(%d,%d,%d,%d)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
                     TX, TX, RD.y0, TX + 640, RD.y1, bgr(bk.col), bk.alpha, table.concat(bk.p))
+            else                                          -- the red car round the top: only the table's edges
+                out[#out + 1] = fmt("{\\an7\\pos(%d,0)\\clip(%d,0,%d,1080)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+                    TX, TX, TX + 640, bgr(bk.col), bk.alpha, table.concat(bk.p))
             end
         end
         -- the viaduct at the bottom, the sign gantry at the top

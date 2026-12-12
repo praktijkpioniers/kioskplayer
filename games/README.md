@@ -94,8 +94,9 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   against turned boxes (`T.collide`, a hook in the engine's collide). A hit car spins off the road
   and may take others with it (chain); a car that comes to rest on the road straightens into a lane
   and drives on, one off the road is towed. The red car has a job: up the right carriageway on the
-  lane lines, overtaking either side and shoving a car that blocks it out of the way, a U-turn at
-  the top, down the left one, a U-turn at the bottom = a lap (RONDJE: 1000 + 250 per lap, up to
+  lane lines, overtaking either side and shoving a car that blocks it out of the way, past the gantry
+  and round the table's curved top (in sight), down the left one and under the viaduct, a round out
+  of sight (2 s, the ball can't hit it there), back up on the right = a lap (RONDJE: 1000 + 250 per lap, up to
   2500). It can't be knocked off the road, only pushed around: hit from behind = green wave (all
   traffic x1.9, points x2, 8 s), head-on = jam (traffic x0.12, km grow), from the side it slides,
   and shoving a car off the road = BUMP BONUS. Matrix signs on the gantry: red cross over a lane
