@@ -45,6 +45,39 @@ CLOSED = 2.0               # a gap this small is closed (the ball can't get in)
 
 
 # ── geometry helpers ──
+def relax(pts, step=8, width=7, every=4):
+    """A freehand line made smooth: resampled every `step` px, averaged over `width` samples either
+    side (the ends kept), then every `every`-th sample kept as control points for smooth()."""
+    rs = [list(pts[0])]
+    for a, b in zip(pts, pts[1:]):
+        d = math.hypot(b[0] - a[0], b[1] - a[1])
+        n = max(1, int(d / step))
+        rs += [[a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n] for k in range(1, n + 1)]
+    av = []
+    for i in range(len(rs)):
+        w = min(width, i, len(rs) - 1 - i)
+        seg = rs[i - w:i + w + 1]
+        av.append([sum(p[0] for p in seg) / len(seg), sum(p[1] for p in seg) / len(seg)])
+    keep = av[::every]
+    if keep[-1] != av[-1]:
+        keep.append(av[-1])
+    return [[round(x), round(y)] for x, y in keep]
+
+
+def smooth(pts, n=6):
+    """A Catmull-Rom curve through pts, n points per piece, rounded to whole pixels."""
+    out = []
+    p = [pts[0]] + pts + [pts[-1]]
+    for i in range(1, len(p) - 2):
+        p0, p1, p2, p3 = p[i - 1], p[i], p[i + 1], p[i + 2]
+        for k in range(n):
+            t = k / n
+            out.append([round(0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t
+                                     + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t ** 3)) for j in (0, 1)])
+    out.append(list(pts[-1]))
+    return out
+
+
 def mirror_x(x):
     return 2 * CX - x
 
@@ -221,6 +254,8 @@ def check(table):
                 probs.append(("error", f"gap {g:.0f} px between {a[-1]} and {b[-1]}: the ball wedges (needs <= {CLOSED:.0f} or >= {PASS})", (x, y)))
     # 2. inside the playfield
     for el in table["elements"]:
+        if el["type"] == "ramp" and el.get("raised"):      # a raised ramp may cross the outline
+            continue
         for (x, y) in points_of(el):
             if not inside(x, y):
                 probs.append(("error", f"{el['id']} outside the playfield at ({x:.0f},{y:.0f})", (x, y)))
@@ -301,9 +336,16 @@ def table_verkeer():
     # roadworks on the hard shoulder: a drop bank of cones
     els += drop_bank("cone", [570, 470], [570, 650], 3)
     # the bus lane: a ramp from the left up over the top, out on the right
-    els += [{"id": "busbaan", "type": "ramp", "entry": [40, 760, 92, 740], "min_v": 900,
-             "path": [[66, 740], [60, 500], [110, 260], [320, 120], [500, 230], [540, 420], [520, 560]],
-             "exit_v": [-200, 300]}]
+    # the bus lane, traced from the owner's sketch (2026-12-12): the mouth on the right (open
+    # downwards, for a shot up the right side from the left flipper), up the right, over the top -
+    # a little outside the outline on purpose, it's a raised road - down the left and out into the
+    # left inlane, onto the left flipper
+    sketch = [[551, 395], [553, 320], [550, 279], [538, 241], [525, 201], [512, 159], [487, 121], [454, 88],
+              [417, 53], [372, 24], [320, 16], [266, 15], [214, 29], [169, 59], [126, 89], [94, 130], [75, 179],
+              [60, 225], [51, 272], [51, 320], [57, 380], [56, 460], [54, 540], [49, 620], [47, 700]]
+    els += [{"id": "busbaan", "type": "ramp", "entry": [518, 395, 580, 395], "min_v": 700, "raised": True,
+             "path": smooth(relax(sketch), 2),
+             "exit_v": [0, 250]}]
     # y0..y1: the stretch of road you see, between the sign gantry and the viaduct
     road = {"x0": 20, "x1": 580, "y0": 196, "y1": 728, "dirs": [1, 1, -1, -1, -1], "shoulder": 0.5}
     return {"name": "flipper_verkeer", "slope": 6.5, "drag": 0.06, "base": base(), "elements": els, "road": road,
