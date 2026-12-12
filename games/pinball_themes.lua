@@ -53,12 +53,12 @@ TH.verkeer = {
                 unlit = "4A4A4A", target = "FF7A1A", bumper = "333333", bumper_top = "444444", flipper = "F2C230",
                 title = "F2C230" },
     words = { lanes_all = "A12 VRIJ!", multiball = "INHAALSTROOK!", saved = "PECHHULP!" },
-    lane_labels = { "A", "1", "2" },
+    lane_labels = { "A", "1", "2", "" },
     help = { "Raak een auto: van de weg!", "Rode auto van achter: groene golf", "Rode auto van voren: file!",
              "Rode auto opzij: duw hem tegen een ander",
              "Rode auto rijdt rondjes: elk rondje bonus",
              "Pick-up: laadt je bal naar de kuil = multibal", "Flitspaal links: snel = bonus", "Pylonen om: wegwerk klaar",
-             "Busbaan (links): rij mee" },
+             "Busbaan (rechts erin): rij mee", "Wegnummer bovenin rond: weg vrij!" },
 }
 do
     local T = TH.verkeer
@@ -515,9 +515,31 @@ do
         end
     end
 
+    -- the road-name lanes at the top: four, a road's name centred in them (a shorter name leaves the
+    -- outer lanes empty: not drawn, already done). All of it rolled over: the road is clear, and
+    -- another one comes up.
+    local ROADS = { "A12", "N234", "A4", "A1", "A2", "A10", "A13", "A15", "A20", "A27", "A28", "A50", "A58",
+                    "A67", "A73", "N11", "N44", "N201", "N205", "N302", "N381" }
+    local function roll(G, P, road)
+        if not road then
+            repeat road = ROADS[random(#ROADS)] until road ~= G.road
+        end
+        G.road = road
+        T.words.lanes_all = road .. " VRIJ!"
+        local n = #road
+        local first = math.floor((4 - n) / 2) + 1
+        for i = 1, 4 do
+            local s = P.el("top" .. i)
+            local ch = (i >= first and i < first + n) and road:sub(i - first + 1, i - first + 1) or ""
+            s.label, s.blank = ch, ch == "" or nil
+            G.lit[s.id] = nil
+        end
+    end
+
     -- ── the game ──
     function T.reset(G, P)
         setup(P)
+        roll(G, P, "A12")
         G.km, G.flash_t, G.crashed, G.chain, G.bumps, G.laps = 0, 0, 0, 0, 0, 0
         G.flow, G.wave_until, G.jam_until, G.bump_t = 1, 0, 0, -10
         G.cars, G.spawn = {}, {}
@@ -680,6 +702,7 @@ do
 
     T.on = {
         cone_all = function(G, P) P.msg("WEGWERK KLAAR!", 2) end,
+        top_all = function(G, P) roll(G, P) end,          -- the road's clear: the next one
         flitspaal = function(G, P, z, b)        -- the speed camera on the left orbit: pays for speed
             if now() < (G.flash_t or 0) + 1.5 then return end
             local v = sqrt(b.vx * b.vx + b.vy * b.vy)

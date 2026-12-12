@@ -98,6 +98,9 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   and round the table's curved top (in sight), down the left one and under the viaduct, a round out
   of sight (2 s, the ball can't hit it there), back up on the right = a lap (RONDJE: 1000 + 250 per lap, up to
   2500). It can't be knocked off the road, only pushed around (see below).
+  Four road-number lanes at the top carry a road's name (A12, N234, A4, ...; a shorter name leaves
+  the outer lanes empty: `blank`, not drawn, counted as done); all rolled over = "<ROAD> VRIJ!", and
+  another road comes up.
   The orange pickup drives the same round but behaves (lane centres, keeps its distance, never
   shoves). Hit it empty: the ball goes in its bed (held, carried, hidden under the viaduct), a new
   ball is launched, and it takes the ball to the pothole on the left carriageway (it changes into

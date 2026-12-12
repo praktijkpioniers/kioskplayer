@@ -331,7 +331,8 @@ def table_verkeer():
     """SPITSUUR: the table is a motorway. 5.5 lanes: two coming down on the left, three going up on the
     right (we drive on the right), a half-width hard shoulder with roadworks. The traffic itself (and
     the red car that ignores every rule) lives in the theme; the road's geometry is here."""
-    els = common(lanes=("A", "1", "2"))
+    # four road-name lanes a little higher up (the theme writes a road's name into them: A12, N234, A4)
+    els = lane_row("top", [200, 280, 360, 440], 150, ["A", "1", "2", ""]) + slings()
     els += [{"id": "flitspaal", "type": "zone", "rect": [24, 330, 70, 160], "effect": "sensor", "art": "verkeer_speedcam"}]
     # roadworks on the hard shoulder: a drop bank of cones
     els += drop_bank("cone", [570, 470], [570, 650], 3)

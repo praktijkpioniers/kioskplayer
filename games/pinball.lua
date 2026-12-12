@@ -303,7 +303,9 @@ local function pass_over(b, h)
                 add(50)
                 event("lane", s)
                 local all = true
-                for _, o in ipairs(sensors) do if o.type == "lane" and o.group == s.group and not G.lit[o.id] then all = false end end
+                for _, o in ipairs(sensors) do
+                    if o.type == "lane" and o.group == s.group and not G.lit[o.id] and not o.blank then all = false end
+                end
                 if all then
                     for _, o in ipairs(sensors) do if o.group == s.group then G.lit[o.id] = nil end end
                     G.mult = math.min(5, G.mult + 1)
@@ -656,6 +658,89 @@ end
 -- light from the top left: things standing on the table cast a shadow down-right
 local SHX, SHY = 6, 8
 
+-- slingshots: the whole kicker - a cover over its triangle with hazard stripes in the table's
+-- colour, two lamps that flash on a kick, metal posts, and a rubber band that bows out when it
+-- kicks and springs back
+local function draw_slings(out, put, t)
+    local C = T.colours
+    for _, w in ipairs(walls) do
+        if w.kind == "sling" then
+            local back = w.el and byid[(w.el.id or ""):gsub("^sling_", "sling_back_")]
+            local pts = {}                                -- the triangle: the back wall's points
+            if back and back.points then for _, q in ipairs(back.points) do pts[#pts + 1] = q end end
+            local cx, cy = (w.ax + w.bx) / 2, (w.ay + w.by) / 2
+            if #pts >= 3 then
+                local sx, sy = 0, 0
+                for _, q in ipairs(pts) do sx, sy = sx + q[1], sy + q[2] end
+                cx, cy = sx / #pts, sy / #pts
+                local function poly(dx, dy, shrink)
+                    local o = {}
+                    for _, q in ipairs(pts) do
+                        local x = cx + (q[1] - cx) * shrink + dx
+                        local y = cy + (q[2] - cy) * shrink + dy
+                        o[#o + 1] = fmt("%d %d", TX + x, y)
+                    end
+                    return "m " .. o[1] .. " l " .. table.concat(o, " ", 2) .. " "
+                end
+                local function local_poly(shrink)          -- the same in table px (for put)
+                    local o = {}
+                    for _, q in ipairs(pts) do o[#o + 1] = fmt("%d %d", cx + (q[1] - cx) * shrink, cy + (q[2] - cy) * shrink) end
+                    return "m " .. o[1] .. " l " .. table.concat(o, " ", 2) .. " "
+                end
+                put("000000", (local_poly(1.0):gsub("(%-?%d+) (%-?%d+)", function(x, y) return (x + SHX) .. " " .. (y + SHY) end)), 150)
+                put(C.sling_cover or "26282C", local_poly(0.92))
+                -- hazard stripes, clipped to the cover
+                local st = {}
+                local minx, maxx, miny, maxy = 1e9, -1e9, 1e9, -1e9
+                for _, q in ipairs(pts) do
+                    minx, maxx = math.min(minx, q[1]), math.max(maxx, q[1])
+                    miny, maxy = math.min(miny, q[2]), math.max(maxy, q[2])
+                end
+                for k = minx - (maxy - miny), maxx, 22 do
+                    st[#st + 1] = fmt("m %d %d l %d %d %d %d %d %d ", k, maxy, k + 11, maxy, k + 11 + (maxy - miny), miny, k + (maxy - miny), miny)
+                end
+                out[#out + 1] = fmt("{\\an7\\pos(%d,0)\\clip(%s)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+                    TX, poly(0, 0, 0.8), A.ass_col(C.sling), 60, table.concat(st))
+                -- two lamps
+                local on = (w.flash or 0) > t - 0.15
+                for k = 1, 2 do
+                    local f = k == 1 and 0.35 or 0.65
+                    local lx = cx + ((w.ax + (w.bx - w.ax) * f) - cx) * 0.45
+                    local ly = cy + ((w.ay + (w.by - w.ay) * f) - cy) * 0.45
+                    if on then put(C.lit or "FFFFFF", A.circle(lx, ly, 14), 170) end
+                    put(on and "FFFFFF" or "5A5040", A.circle(lx, ly, 6))
+                end
+            end
+            -- the rubber band, bowed out towards the play after a kick
+            local dx, dy = w.bx - w.ax, w.by - w.ay
+            local l = math.sqrt(dx * dx + dy * dy)
+            local nx, ny = -dy / l, dx / l
+            if (cx - w.ax) * nx + (cy - w.ay) * ny > 0 then nx, ny = -nx, -ny end   -- away from the triangle
+            local since = t - ((w.flash or -10) - 0.1)
+            local bow = since < 0.5 and 16 * math.exp(-since * 9) * math.cos(since * 38) or 0
+            local band, hi = {}, {}
+            local px, py = w.ax, w.ay
+            for k = 1, 10 do
+                local f = k / 10
+                local b = bow * 4 * f * (1 - f)
+                local x, y = w.ax + dx * f + nx * b, w.ay + dy * f + ny * b
+                band[#band + 1] = thick(px, py, x, y, 9) .. A.circle(x, y, 4.5)
+                hi[#hi + 1] = thick(px - 1, py - 2, x - 1, y - 2, 2)
+                px, py = x, y
+            end
+            put("000000", thick(w.ax + SHX, w.ay + SHY, w.bx + SHX, w.by + SHY, 10), 150)
+            put("141414", table.concat(band))
+            put("FFFFFF", table.concat(hi), 150)
+            -- the posts at its ends
+            for _, q in ipairs({ { w.ax, w.ay }, { w.bx, w.by } }) do
+                put("151515", A.circle(q[1], q[2], 10))
+                put("B8C0CA", A.circle(q[1], q[2], 6))
+                put("FFFFFF", A.circle(q[1] - 2, q[2] - 2, 2), 40)
+            end
+        end
+    end
+end
+
 local function draw(out)
     local t = now()
     local C = T.colours
@@ -714,17 +799,6 @@ local function draw(out)
             ph[#ph + 1] = A.circle(c.x - c.r * 0.3, c.y - c.r * 0.35, c.r * 0.4)
         end
     end
-    -- slingshots: a coloured plastic kicker in a rubber band
-    local sr, sb, shl, sf = {}, {}, {}, {}
-    for _, w in ipairs(walls) do
-        if w.kind == "sling" then
-            sh[#sh + 1] = thick(w.ax + SHX, w.ay + SHY, w.bx + SHX, w.by + SHY, 16) .. A.circle(w.ax + SHX, w.ay + SHY, 8) .. A.circle(w.bx + SHX, w.by + SHY, 8)
-            sr[#sr + 1] = thick(w.ax, w.ay, w.bx, w.by, 16) .. A.circle(w.ax, w.ay, 8) .. A.circle(w.bx, w.by, 8)
-            local b = thick(w.ax, w.ay, w.bx, w.by, 8)
-            if (w.flash or 0) > t then sf[#sf + 1] = b else sb[#sb + 1] = b end
-            shl[#shl + 1] = thick(w.ax - 1, w.ay - 2, w.bx - 1, w.by - 2, 2)
-        end
-    end
     put("000000", table.concat(sh), 150)
     put(C.wall_edge or "5E636B", table.concat(edge))
     put(C.wall, table.concat(body))
@@ -734,13 +808,11 @@ local function draw(out)
     put("151515", table.concat(pr))
     put("B8C0CA", table.concat(pm))
     put("FFFFFF", table.concat(ph), 40)
-    put("1A1A1A", table.concat(sr))
-    put(C.sling, table.concat(sb))
-    put("FFFFFF", table.concat(sf))
-    put("FFFFFF", table.concat(shl), 90)
+    draw_slings(out, put, t)
     -- lanes, saucers, teleports, kickbacks, spinners
     for _, s in ipairs(sensors) do
-        if s.type == "lane" then
+        if s.type == "lane" and s.blank then             -- an empty lane (SPITSUUR's shorter road names)
+        elseif s.type == "lane" then
             put(G.lit[s.id] and C.lit or C.unlit, A.circle(s.x, s.y + 12, 12))
             out[#out + 1] = A.text(TX + s.x, s.y - 18, 5, 26, G.lit[s.id] and C.lit or "FFFFFF", s.label or "")
         elseif s.type == "saucer" or s.type == "teleport" then
@@ -894,7 +966,9 @@ local function draw(out)
         out[#out + 1] = A.text(rx, 150 + i * 58, 5, 42, mine and C.lit or "FFFFFF",
             e and fmt("%d.  %d   %s", i, e.score, e.date or "") or fmt("%d.  -", i))
     end
-    for i, line in ipairs(T.help or {}) do out[#out + 1] = A.text(rx, 560 + i * 46, 5, 32, "D0D8E8", line) end
+    local help = T.help or {}
+    local gap = #help > 8 and 40 or 46                   -- a long list: closer together, clear of the keys line
+    for i, line in ipairs(help) do out[#out + 1] = A.text(rx, (#help > 8 and 540 or 560) + i * gap, 5, 32, "D0D8E8", line) end
     out[#out + 1] = A.text(rx, 1000, 5, 32, "FFFFFF", "LINKS / RECHTS: flippers")
     if G.state == "over" then
         out[#out + 1] = A.text(W / 2, 460, 5, 110, C.lit, "GAME OVER")

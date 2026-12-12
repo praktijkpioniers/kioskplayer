@@ -307,52 +307,67 @@
    "id": "top1",
    "type": "lane",
    "group": "top",
-   "x": 240,
-   "y": 175,
+   "x": 200,
+   "y": 150,
    "label": "A"
   },
   {
    "id": "top2",
    "type": "lane",
    "group": "top",
-   "x": 320,
-   "y": 175,
+   "x": 280,
+   "y": 150,
    "label": "1"
   },
   {
    "id": "top3",
    "type": "lane",
    "group": "top",
-   "x": 400,
-   "y": 175,
+   "x": 360,
+   "y": 150,
    "label": "2"
+  },
+  {
+   "id": "top4",
+   "type": "lane",
+   "group": "top",
+   "x": 440,
+   "y": 150,
+   "label": ""
   },
   {
    "id": "top_post0",
    "type": "post",
-   "x": 200.0,
-   "y": 167,
+   "x": 160.0,
+   "y": 142,
    "r": 7
   },
   {
    "id": "top_post1",
    "type": "post",
-   "x": 280.0,
-   "y": 167,
+   "x": 240.0,
+   "y": 142,
    "r": 7
   },
   {
    "id": "top_post2",
    "type": "post",
-   "x": 360.0,
-   "y": 167,
+   "x": 320.0,
+   "y": 142,
    "r": 7
   },
   {
    "id": "top_post3",
    "type": "post",
-   "x": 440.0,
-   "y": 167,
+   "x": 400.0,
+   "y": 142,
+   "r": 7
+  },
+  {
+   "id": "top_post4",
+   "type": "post",
+   "x": 480.0,
+   "y": 142,
    "r": 7
   },
   {
