@@ -180,6 +180,44 @@ Run one (any machine with mpv):
 Keys: LEFT / RIGHT (the two buttons; also `a` / `l`), `F` = frame-time meter.
 Breakout only: `S` = stress test (adds 50 balls each press, `Shift+S` clears them).
 
+## Apps: another program on the screen (appmode.py, 2026-12-12)
+
+Some things are better built outside mpv: GPU drawing, real 2.5D, custom apps. LÖVE is the likely
+first one. These apps get **their own demos**: no code is shared with the mpv games, though borrowing
+from them to start is fine. What matters is the **handover**: zero uncertainty, a working screen at
+every moment.
+
+- **Optional.** An app is a catalogue entry with an `app` block. It's only offered when its program is
+  installed, as with chess and stockfish, and only by its own tag (`game:<name>`). It's not in the
+  arcade menu. A player without the program behaves exactly as before.
+- **mpv never leaves.** It stays full-screen underneath, paused on the idle backdrop. When the app's
+  window goes, for any reason, the screen is already there.
+- **The player keeps everything it owns:** tag readers, buttons, schedules, the admin tag, the room
+  link. The app gets the buttons over a local socket, and nothing else. A tag while the app is open
+  is handled as always (another game, the admin screen, the film), and the app is stopped.
+- **The player supervises.** The app runs in its own process group. It's stopped when it says
+  `done`, exits, sends no `hello` within 10 s, misses its heartbeat for 3 s, passes its `max_s`
+  (never more than 30 min), or the player leaves it (both buttons held, nobody playing, a tag).
+  Stopping means a `stop` message, then SIGTERM to the group after 0.8 s, then SIGKILL after 1.5 s.
+  This runs in the background, so the film never waits.
+- **If the player dies, the app goes too.** It gets a parent-death signal, and the contract says the
+  app quits when its socket closes. A restarted player also kills whatever its pidfile
+  (`/tmp/kioskplayer-app.pid`) names.
+- **The protocol** is JSON, one object a line, over 127.0.0.1, with the port and token in
+  `KIOSK_APP_PORT`/`KIOSK_APP_TOKEN`:
+  - app to player: `hello` (with the token, first), `alive` (at least every 3 s; 0.5-1 s is good),
+    `active` (resets the idle timeout), `result` (logged), `done`;
+  - player to app: `button` (`side` left|right, `down`), `stop`.
+- **Protocol `none`** is for a program that can't speak it. Only the process is watched, with `max_s`.
+  Buttons don't reach it; both buttons held, the idle timeout or a tag end it.
+- **Example:** `games/apps/lovetest` is a LÖVE app of about 60 lines that speaks the protocol.
+- **Tests:** `tools/test_appmode.py` runs real processes against `tools/fakeapp.py`, misbehaving every
+  way it can: exits, silence, a wrong token, hangs (SIGSTOP), ignoring SIGTERM, grandchildren, the
+  maximum time, the player killed -9, a leftover from a dead player. All pass.
+- **Still to prove on real screens:** window stacking (the app on top of mpv; openbox and X11 first,
+  then labwc, which loses full-screen on a display power cycle) and the black moment at the switch.
+  Rule: a working screen within 3 s, every time.
+
 ## Ideas, not built yet
 
 ### LEGPUZZEL: a cooperative jigsaw (user, 2026-12-11), parked: multiplayer/stage needs coordination

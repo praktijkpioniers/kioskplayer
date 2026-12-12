@@ -1,5 +1,5 @@
 {
- "_about": "The games a player knows, in menu order. name = games/<name>.lua; title/line/color = the arcade menu and the admin screen; kind = arcade (in the arcade menu) or anything else (e.g. puzzle: only by its own tag, game:<name>). A game missing here still runs, titled by its file name. needs = a program the game runs (only listed when the player finds it).",
+ "_about": "The games a player knows, in menu order. name = games/<name>.lua; title/line/color = the arcade menu and the admin screen; kind = arcade (in the arcade menu) or anything else (e.g. puzzle: only by its own tag, game:<name>). A game missing here still runs, titled by its file name. needs = a program the game runs (only listed when the player finds it). app = another program on the screen, not a .lua (appmode.py): {\"cmd\": [...], \"protocol\": \"kiosk\"|\"none\", \"max_s\"}; only listed when its program is installed, reached only by its own tag.",
  "games": [
   {
    "name": "retroscoop",
@@ -99,6 +99,19 @@
    "color": "E8E8F0",
    "kind": "arcade",
    "needs": "stockfish"
+  },
+  {
+   "name": "lovetest",
+   "title": "LÖVE TEST",
+   "line": "overdrachtstest: een ander programma op het scherm",
+   "kind": "app",
+   "app": {
+    "cmd": [
+     "love",
+     "{dir}/apps/lovetest"
+    ],
+    "max_s": 600
+   }
   }
  ]
 }

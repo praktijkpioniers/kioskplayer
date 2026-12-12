@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from appmode import AppRunner, kill_leftover, program as app_program
+
 MENU = "menu"                     # games/menu.lua: the arcade's own menu, not a game in the list
 # games that use both buttons together (polderprix: brake) need them held longer to go back
 HOLD_BACK_S = {"polderprix": 6.0, "chess": 8.0}   # chess: both held ~1 s = its own options
@@ -97,6 +99,9 @@ class GameMode:
         self.leave = False                       # the menu's STOPPEN: tick() says leave
         self.timed_out = False                   # tick() said leave because nobody played
         self.solo = False                        # started by a game's own tag: no menu, out = out
+        self.app: Optional[AppRunner] = None     # another program on the screen (appmode.py)
+        self.app_reason = ""                     # why it went (tick() said leave)
+        kill_leftover(log)                       # one left by a player that died
         self.configure(cfg)
 
     def configure(self, cfg: dict[str, Any]) -> None:
@@ -124,11 +129,25 @@ class GameMode:
         out = []
         for g in cat:
             name = str(g.get("name") or "") if isinstance(g, dict) else ""
-            if (name and (self.dir / f"{name}.lua").is_file() and (pad or name not in NEEDS_CONTROLLER)
+            if not name:
+                continue
+            if isinstance(g.get("app"), dict):           # another program: only when installed
+                if app_program(g["app"]):
+                    out.append({"name": name, "title": str(g.get("title") or name.upper()), "kind": "app"})
+                continue
+            if ((self.dir / f"{name}.lua").is_file() and (pad or name not in NEEDS_CONTROLLER)
                     and (not g.get("needs") or find_need(str(g["needs"])))):
                 out.append({"name": name, "title": str(g.get("title") or name.upper()),
                             "kind": str(g.get("kind") or "arcade")})
         return out
+
+    def _app_spec(self, name: str) -> Optional[dict[str, Any]]:
+        try:
+            cat = json.loads((self.dir / "catalog.json").read_text(encoding="utf-8")).get("games") or []
+        except (OSError, ValueError, AttributeError):
+            return None
+        return next((g["app"] for g in cat if isinstance(g, dict) and g.get("name") == name
+                     and isinstance(g.get("app"), dict)), None)
 
     def title(self, name: str) -> str:
         return next((g["title"] for g in self.catalog() if g["name"] == name), name.upper())
@@ -219,6 +238,9 @@ class GameMode:
         """Load games/<name>.lua; opts become script-opts (key=value; no commas in a value).
         solo: a game's own tag (game:<name>): no arcade menu around it, so its end screen's red
         button, Back and both buttons held stop it (and the film comes back) instead."""
+        spec = self._app_spec(name)
+        if spec is not None:
+            return self._start_app(name, spec)
         path = self.dir / f"{name}.lua"
         if not path.is_file():
             self.log(f"GAME {name}: no {path}")
@@ -254,7 +276,31 @@ class GameMode:
         self.log(f"GAME {name} started")
         return True
 
+    def _start_app(self, name: str, spec: dict[str, Any]) -> bool:
+        """Another program over the paused screen (appmode.py). Always solo: out = back to the film."""
+        if self.active:
+            self.stop()
+        try:
+            self.ipc.command("set_property", "pause", True)
+        except Exception as ex:
+            self.log(f"GAME pause before {name} failed: {ex!r}")
+        runner = AppRunner(name, spec, self.dir, self.log)
+        if not runner.start():
+            return False
+        self.app, self.app_reason = runner, ""
+        self.name, self.solo, self.leave = name, True, False
+        self.last_press = time.time()
+        self.down, self.both_since = {}, None
+        self.log(f"GAME {name} started (app)")
+        return True
+
     def stop(self) -> None:
+        if self.app:
+            self.app.stop(self.app_reason or "left")
+            self.app = None
+            self.log(f"GAME {self.name} stopped")
+            self.name, self.leave, self.down = None, False, {}
+            return
         if not self.active:
             return
         for side, is_down in self.down.items():           # no key left hanging
@@ -271,7 +317,11 @@ class GameMode:
 
     def _key(self, cmd: str, side: str) -> None:
         """A button down/up to the game: as a script-message (arcade.lua), since mpv's emulated keys
-        allow one key down at a time and both buttons together would never arrive."""
+        allow one key down at a time and both buttons together would never arrive. An app gets it
+        over its socket."""
+        if self.app:
+            self.app.button(self.keys.get(side, "RIGHT").lower(), cmd == "keydown")
+            return
         try:
             self.ipc.command("script-message", "arcade-button", self.keys.get(side, "RIGHT").lower(),
                              "down" if cmd == "keydown" else "up")
@@ -329,6 +379,14 @@ class GameMode:
         if not self.active or self.leave:
             return False
         now = time.time() if now is None else now
+        if self.app:
+            why = self.app.poll(now)
+            self.last_press = max(self.last_press, self.app.active_t)
+            if why:
+                self.log(f"GAME {self.name}: app {why}, leaving")
+                self.app_reason = why
+                self.timed_out = why == "max-time"
+                return False
         if self.both_since is not None and now - self.both_since >= HOLD_BACK_S.get(self.name or "", 3.0):
             if self.in_menu or self.name == ADMIN or self.solo:
                 self.log(f"GAME both buttons held in the {self.name}: leaving")
