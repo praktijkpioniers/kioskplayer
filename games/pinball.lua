@@ -806,25 +806,53 @@ local function draw(out)
     put(C.flipper, table.concat(fp))
     put("FFFFFF", table.concat(fh), 110)
     put("D6DBE2", table.concat(fc))
-    -- ramps above the table: a translucent rail
+    -- ramps above the table: a raised track - its shadow on the table, a dark rim, the translucent
+    -- deck, chrome rails, a shine, and chevrons drifting the way the ball rides
     for _, r in ipairs(ramps) do
-        local rp = {}
-        for i = 1, #r.path - 1 do
-            local a, c = r.path[i], r.path[i + 1]
-            rp[#rp + 1] = thick(a[1], a[2], c[1], c[2], 34) .. A.circle(c[1], c[2], 17)
+        local function band(w, ox, oy)
+            local out = {}
+            for i = 1, #r.path - 1 do
+                local a, c = r.path[i], r.path[i + 1]
+                out[#out + 1] = thick(a[1] + ox, a[2] + oy, c[1] + ox, c[2] + oy, w) .. A.circle(c[1] + ox, c[2] + oy, w / 2)
+            end
+            return table.concat(out)
         end
-        put(C.ramp or "A080FF", table.concat(rp), 150)
-        local rails = {}
-        for i = 1, #r.path - 1 do
-            local a, c = r.path[i], r.path[i + 1]
-            local dx, dy = c[1] - a[1], c[2] - a[2]
-            local l = math.sqrt(dx * dx + dy * dy)
-            if l > 1 then
-                local nx, ny = -dy / l * 16, dx / l * 16
-                rails[#rails + 1] = thick(a[1] + nx, a[2] + ny, c[1] + nx, c[2] + ny, 3) .. thick(a[1] - nx, a[2] - ny, c[1] - nx, c[2] - ny, 3)
+        local function side(off, w)                       -- a line alongside, off px to the right
+            local out = {}
+            for i = 1, #r.path - 1 do
+                local a, c = r.path[i], r.path[i + 1]
+                local dx, dy = c[1] - a[1], c[2] - a[2]
+                local l = math.sqrt(dx * dx + dy * dy)
+                if l > 1 then
+                    local nx, ny = -dy / l * off, dx / l * off
+                    out[#out + 1] = thick(a[1] + nx, a[2] + ny, c[1] + nx, c[2] + ny, w) .. A.circle(c[1] + nx, c[2] + ny, w / 2)
+                end
+            end
+            return table.concat(out)
+        end
+        local col = C.ramp or "A080FF"
+        put("000000", band(34, 12, 16), 175)
+        put(C.ramp_rim or "2A2050", band(42, 0, 0), 70)
+        put(col, band(30, 0, 0), 120)
+        put("DCE2EE", side(17, 4) .. side(-17, 4), 30)
+        put("FFFFFF", side(-9, 2), 170)
+        -- chevrons: every 48 px along the track, moving at 140 px/s
+        local ch, phase = {}, (t * 140) % 48
+        local k = 1
+        for s0 = phase, r.total - 10, 48 do
+            while r.len[k] < s0 and k < #r.len do k = k + 1 end
+            local a, c = r.path[k], r.path[k + 1]
+            local l0 = k > 1 and r.len[k - 1] or 0
+            local seg = r.len[k] - l0
+            if seg > 0.5 then
+                local f = (s0 - l0) / seg
+                local x, y = a[1] + (c[1] - a[1]) * f, a[2] + (c[2] - a[2]) * f
+                local dx, dy = (c[1] - a[1]) / seg, (c[2] - a[2]) / seg
+                local bx, by, nx, ny = x - dx * 8, y - dy * 8, -dy * 9, dx * 9
+                ch[#ch + 1] = thick(bx + nx, by + ny, x, y, 4) .. thick(bx - nx, by - ny, x, y, 4)
             end
         end
-        put("E8ECF4", table.concat(rails), 60)
+        put("FFFFFF", table.concat(ch), 140)
         put("FFFFFF", thick(r.entry[1], r.entry[2], r.entry[3], r.entry[4], 4), 60)
     end
     -- balls (on a ramp: a shadow and a bit bigger, it is higher up)

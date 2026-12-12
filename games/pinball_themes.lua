@@ -531,7 +531,7 @@ do
                 local c = new_car(i, y)
                 if not overlap(G.red, G.red.x, G.red.y, c, c.x, c.y, 30)
                    and not overlap(G.truck, G.truck.x, G.truck.y, c, c.x, c.y, 30) then G.cars[#G.cars + 1] = c end
-                y = y + c.len + 90 + random() * 160
+                y = y + c.len + 230 + random() * 320
             end
         end
     end
@@ -545,7 +545,7 @@ do
         for _, c in ipairs(G.cars) do if c.state ~= "tow" then n = n + 1 end end
         for i, l in ipairs(LANES) do
             G.spawn[i] = G.spawn[i] - dt * max(0.3, G.flow)
-            if G.spawn[i] <= 0 and n < 22 then
+            if G.spawn[i] <= 0 and n < 11 then
                 local c = new_car(i, 0, G.flow)
                 c.y = l.dir > 0 and RD.y0 - c.len / 2 - 4 or RD.y1 + c.len / 2 + 4
                 local free = true
@@ -557,7 +557,7 @@ do
                 if not k.hidden and abs(k.x - c.x) < LW * 0.8 and abs(k.y - c.y) < (k.len + c.len) / 2 + 30 then free = false end
                 if free then
                     G.cars[#G.cars + 1] = c; n = n + 1
-                    G.spawn[i] = 0.9 + random() * 2.4
+                    G.spawn[i] = 1.8 + random() * 4.8
                 else G.spawn[i] = 0.3 end
             end
         end
