@@ -29,6 +29,7 @@ check("menu opens", (g.open_menu(), g.name, g.in_menu), (True, "menu", True))
 check("menu gets its games before it loads", [c for c in ipc.cmds if c[0] == "change-list"],
       [("change-list", "script-opts", "append", "arcade-games=snake+flipper_verkeer"),
        ("change-list", "script-opts", "append", "arcade-pick="),
+       ("change-list", "script-opts", "append", "arcade-thumbs="),   # (no mpv here: no miniatures)
        ("change-list", "script-opts", "append", "arcade-pad=0")])
 check("menu.lua loaded", loaded(), ["menu.lua"])
 

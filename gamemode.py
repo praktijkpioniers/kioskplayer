@@ -17,6 +17,7 @@ games_keys ({"subtitle": "LEFT", "play": "RIGHT"}: which button is which).
 from __future__ import annotations
 
 import json
+import tempfile
 import struct
 import time
 from pathlib import Path
@@ -120,9 +121,43 @@ class GameMode:
         try:
             self.ipc.command("change-list", "script-opts", "append", "arcade-games=" + "+".join(games))
             self.ipc.command("change-list", "script-opts", "append", "arcade-pick=" + (self.last_game or ""))
+            self.ipc.command("change-list", "script-opts", "append", "arcade-thumbs=" + self._thumbs())
         except Exception as ex:
             self.log(f"GAME menu options not set: {ex!r}")
         return self.start(MENU)
+
+    # where menu.lua shows a game's miniature, in its 1920x1080 coordinates
+    THUMB_RECT = (1200, 220, 640, 360)
+
+    def _thumbs(self) -> str:
+        """The games' miniatures (games/thumbs/<game>.jpg) for the menu, as raw BGRA at this
+        screen's own pixel size: overlay-add can't scale, and the 1920x1080 overlay is stretched to
+        the screen. Cached in /tmp per size. Returns "dir:x:y:w:h" for menu.lua, "" without them
+        (no PIL, no thumbs, no answer from mpv: the menu then draws a plain panel)."""
+        src = self.dir / "thumbs"
+        try:
+            from PIL import Image  # type: ignore
+            d = self.ipc.get_property("osd-dimensions", timeout_s=1.0)
+            w, h = int(d["w"]), int(d["h"])
+            if not src.is_dir() or w <= 0 or h <= 0:
+                return ""
+            sx, sy = w / 1920, h / 1080
+            x, y, tw, th = (round(self.THUMB_RECT[0] * sx), round(self.THUMB_RECT[1] * sy),
+                            round(self.THUMB_RECT[2] * sx), round(self.THUMB_RECT[3] * sy))
+            out = Path(tempfile.gettempdir()) / f"kioskplayer-thumbs-{tw}x{th}"
+            out.mkdir(exist_ok=True)
+            for f in src.glob("*.jpg"):
+                b = out / (f.stem + ".bgra")
+                if b.exists() and b.stat().st_mtime >= f.stat().st_mtime:
+                    continue
+                r, g, bl, a = Image.open(f).convert("RGBA").resize((tw, th), Image.LANCZOS).split()
+                tmp = b.with_suffix(".tmp")
+                tmp.write_bytes(Image.merge("RGBA", (bl, g, r, a)).tobytes())
+                tmp.replace(b)
+            return f"{out}:{x}:{y}:{tw}:{th}"
+        except Exception as ex:
+            self.log(f"GAME menu: no miniatures ({ex!r})")
+            return ""
 
     def start(self, name: str, opts: Optional[dict[str, str]] = None) -> bool:
         """Load games/<name>.lua; opts become script-opts (key=value; no commas in a value)."""

@@ -42,6 +42,17 @@ local sel, chosen, chosen_t = 1, nil, 0
 local pick = mp.get_opt("arcade-pick")
 for i, g in ipairs(games) do if g == pick then sel = i end end
 
+-- the miniatures (games/thumbs, made by tools/shoot_thumbs.py): the player hands them over as raw
+-- BGRA at the screen's pixel size, arcade-thumbs=<dir>:<x>:<y>:<w>:<h>; one bitmap overlay, the
+-- chosen game's, replaced when the choice moves
+local TH = nil
+do
+    local d, x, y, w, h = (mp.get_opt("arcade-thumbs") or ""):match("^(.+):(%d+):(%d+):(%d+):(%d+)$")
+    if d then TH = { dir = d, x = tonumber(x), y = tonumber(y), w = tonumber(w), h = tonumber(h) } end
+end
+local THUMB_ID, thumb_shown = 7, false
+local PX, PY, PW, PH = 1200, 220, 640, 360            -- the miniature's place (gamemode.THUMB_RECT)
+
 local W, H = A.W, A.H
 local ROW, TOP = 66, 200
 local VISIBLE = math.floor((H - TOP - 150) / ROW)     -- rows that fit; the list scrolls past that
@@ -70,7 +81,22 @@ function game.pad(name, ev)
     end
 end
 
+local function show_thumb()
+    local g = sel < STOP and games[sel] or nil
+    if thumb_shown == g then return end
+    thumb_shown = g
+    local f = TH and g and (TH.dir .. "/" .. g .. ".bgra")
+    if f and require("mp.utils").file_info(f) then
+        mp.command_native({ "overlay-add", THUMB_ID, TH.x, TH.y, f, 0, "bgra", TH.w, TH.h, TH.w * 4 })
+    else
+        mp.command_native({ "overlay-remove", THUMB_ID })
+    end
+end
+
+function game.stop() mp.command_native({ "overlay-remove", THUMB_ID }) end
+
 function game.update(dt)
+    show_thumb()
     -- a short flash on the chosen line, then hand it to the player
     if chosen and A.now() - chosen_t > 0.35 then
         local c = chosen
@@ -93,17 +119,24 @@ function game.draw(out)
                      or INFO[games[i]] or { games[i]:upper(), "", "FFFFFF" }
         if on then
             local flash = chosen and math.floor(t * 12) % 2 == 0
-            out[#out + 1] = A.shape(flash and "FFFFFF" or "2A2A50", A.rect(360, y - 4, 1200, ROW - 8))
-            marks[#marks + 1] = string.format("m %d %d l %d %d l %d %d ", 380, y + 6, 410, y + 25, 380, y + 44)
+            out[#out + 1] = A.shape(flash and "FFFFFF" or "2A2A50", A.rect(80, y - 4, 1020, ROW - 8))
+            marks[#marks + 1] = string.format("m %d %d l %d %d l %d %d ", 100, y + 6, 130, y + 25, 100, y + 44)
         end
-        out[#out + 1] = A.text(440, y + 25, 4, on and 48 or 40, on and info[3] or "C8C8D8", info[1])
-        if info[2] ~= "" then
-            out[#out + 1] = A.text(1540, y + 25, 6, 28, on and "FFFFFF" or "7878A0", info[2])
-        end
+        out[#out + 1] = A.text(160, y + 25, 4, on and 48 or 40, on and info[3] or "C8C8D8", info[1])
     end
+    -- the chosen game: its miniature (a bitmap overlay, show_thumb) in a frame, its line below
+    local info = sel == STOP and { "STOPPEN", "terug naar de film", "FF6060" }
+                 or INFO[games[sel]] or { games[sel]:upper(), "", "FFFFFF" }
+    out[#out + 1] = A.shape(info[3], A.rect(PX - 6, PY - 6, PW + 12, PH + 12))
+    out[#out + 1] = A.shape("101024", A.rect(PX, PY, PW, PH))
+    if sel == STOP or not TH then
+        out[#out + 1] = A.text(PX + PW / 2, PY + PH / 2, 5, 56, info[3], info[1])
+    end
+    out[#out + 1] = A.text(PX + PW / 2, PY + PH + 60, 5, 52, info[3], info[1])
+    out[#out + 1] = A.text(PX + PW / 2, PY + PH + 120, 5, 32, "E0E0F0", info[2])
     out[#out + 1] = A.shape("FFD828", table.concat(marks))
-    if first > 1 then out[#out + 1] = A.text(W / 2, TOP - 30, 5, 30, "7878A0", "▲") end
-    if first + VISIBLE - 1 < STOP then out[#out + 1] = A.text(W / 2, TOP + VISIBLE * ROW - 10, 5, 30, "7878A0", "▼") end
+    if first > 1 then out[#out + 1] = A.text(590, TOP - 30, 5, 30, "7878A0", "▲") end
+    if first + VISIBLE - 1 < STOP then out[#out + 1] = A.text(590, TOP + VISIBLE * ROW - 10, 5, 30, "7878A0", "▼") end
 
     -- a controller: its own labels (SDL's layout: A at the bottom of the four)
     if A.has_pad() then

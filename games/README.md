@@ -250,7 +250,10 @@ A staff tag switches a screen into an arcade (STAFF_TAGS.md):
     "admin_tags": {"0008215583": "game:snake"}      straight to that game
 
 The menu (`games/menu.lua`) lists `games` (those with a file): left / right scroll, both
-buttons together = start (A.menu_buttons); the last line, STOPPEN, goes back. It gets the list as script-opts
+buttons together = start (A.menu_buttons), with the chosen game's miniature beside the list
+(`games/thumbs/<game>.jpg`, 640x360, made by `tools/shoot_thumbs.py` on a desktop box: each game
+a few seconds into its attract mode; gamemode.py turns them into raw BGRA at the screen's pixel
+size once, in /tmp, and menu.lua shows one as a bitmap overlay); the last line, STOPPEN, goes back. It gets the list as script-opts
 (`arcade-games=a+b+c`, `arcade-pick=<played last>`), set before it loads, and answers
 `script-message game-pick <name>` ("" = stop). In the arcade the video stops, the backdrop is paused
 (60 fps), themes are hidden, and the two GPIO buttons go to the game as
