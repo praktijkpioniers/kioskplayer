@@ -25,7 +25,7 @@ local W, H, fmt = A.W, A.H, string.format
 local ENGINE = mp.get_opt("need-stockfish") or "stockfish"
 -- a soft Elo: the engine starts at chess-elo and moves with you, per tag: a win raises it, a loss
 -- lowers it (saved with the game); within what Stockfish 15 and 16 both take
-local ELO0 = tonumber(mp.get_opt("chess-elo") or "") or 1500
+local ELO0 = tonumber(mp.get_opt("chess-elo") or "") or 1650
 local ELO_STEP, ELO_MIN, ELO_MAX = 50, 1350, 2850
 local SLOT = ((mp.get_opt("arcade-tag") or ""):gsub("[^%w_-]", ""))
 if SLOT == "" then SLOT = "arcade" end
@@ -240,8 +240,8 @@ finish = function(result, why)
     S[result] = (S[result] or 0) + 1
     local step = result == "won" and ELO_STEP or result == "lost" and -ELO_STEP or 0
     S.elo = math.max(ELO_MIN, math.min(ELO_MAX, S.elo + step))
-    G.elo_note = step > 0 and fmt("de computer wordt sterker: %d elo", S.elo)
-                 or step < 0 and fmt("de computer doet het rustiger aan: %d elo", S.elo) or nil
+    G.elo_note = step > 0 and "de computer gaat iets beter spelen"
+                 or step < 0 and "de computer doet het iets rustiger aan" or nil
     S.moves, S.keys = {}, {}
     G.shown_me = S.me                                      -- (the finished game keeps its side up)
     S.me = S.me == "w" and "b" or "w"                      -- the next game: the other colour
@@ -459,8 +459,8 @@ function game.draw(out)
     -- the right side
     local x = 1090
     out[#out + 1] = A.text(x, 110, 4, 64, "F0F0F0", "SCHAAK")
-    out[#out + 1] = A.text(x, 170, 4, 30, "A0A0B0", fmt("jij speelt %s  -  de computer (ongeveer %d elo)",
-        me() == "w" and "wit" or "zwart", S.elo))
+    out[#out + 1] = A.text(x, 170, 4, 30, "A0A0B0", fmt("jij speelt %s  -  tegen de computer",
+        me() == "w" and "wit" or "zwart"))
     out[#out + 1] = A.text(x, 210, 4, 26, "808090", fmt("gewonnen %d   remise %d   verloren %d   ·   zet %d",
         S.won, S.drawn, S.lost, math.floor(#S.moves / 2) + 1))
     local status
@@ -478,7 +478,7 @@ function game.draw(out)
     end
 
     out[#out + 1] = A.text(W - 16, H - 14, 3, 18, "5A5E6A", "schaakcomputer: " .. (G.engine_name or "Stockfish")
-        .. " (stockfishchess.org, GPL)")
+        .. " (stockfishchess.org, GPL)  ·  sterkte " .. S.elo .. " elo")
     if G.options then
         out[#out + 1] = A.shape("1E2638", A.rect(x - 20, 440, 800, 70 * #OPTS + 40))
         for i, o in ipairs(OPTS) do

@@ -115,7 +115,7 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   again, close. Mate, stalemate, threefold repetition, fifty moves and bare kings end it by
   themselves. Saved after every move per tag (`game:chess` on a tag: kioskgames/chess-<tag>.json;
   from the arcade menu: chess-arcade.json): walk away to think, come back later. Soft Elo per tag:
-  starts at `chess-elo` (1500), +50 when you win, -50 when you lose (1350..2850). The pieces: the Cburnett set (Wikimedia Commons, BSD licence) traced to vector
+  starts at `chess-elo` (1650; shown only in the small print), +50 when you win, -50 when you lose (1350..2850). The pieces: the Cburnett set (Wikimedia Commons, BSD licence) traced to vector
   layers by `tools/trace_pieces.py` into `games/chess_pieces.lua` (no chess font needed; ~2000
   points for the 12). Moves are animated: yours slides (0.4 s), the computer's blinks its squares,
   slides and pulses a dot (~2 s); a knight swings round the corner of its L, castling moves the
