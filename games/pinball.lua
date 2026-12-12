@@ -830,10 +830,12 @@ local function draw(out)
     -- balls (on a ramp: a shadow and a bit bigger, it is higher up)
     local bp, hp, sh = {}, {}, {}
     for _, b in ipairs(G.balls) do
-        local rr = b.ramp and R * 1.2 or R
-        if b.ramp then sh[#sh + 1] = A.circle(b.x + 8, b.y + 10, R) end
-        bp[#bp + 1] = A.circle(b.x, b.y, rr)
-        hp[#hp + 1] = A.circle(b.x - 4, b.y - 5, rr * 0.36)
+        if not b.hidden then                               -- out of sight: a theme carries it (SPITSUUR's pickup)
+            local rr = b.ramp and R * 1.2 or R
+            if b.ramp then sh[#sh + 1] = A.circle(b.x + 8, b.y + 10, R) end
+            bp[#bp + 1] = A.circle(b.x, b.y, rr)
+            hp[#hp + 1] = A.circle(b.x - 4, b.y - 5, rr * 0.36)
+        end
     end
     put("000000", table.concat(sh), 140)
     put(C.ball or "D8DCE4", table.concat(bp))

@@ -56,7 +56,8 @@ TH.verkeer = {
     lane_labels = { "A", "1", "2" },
     help = { "Raak een auto: van de weg!", "Rode auto van achter: groene golf", "Rode auto van voren: file!",
              "Rode auto opzij: duw hem tegen een ander",
-             "Rode auto rijdt rondjes: elk rondje bonus", "Flitspaal links: snel = bonus", "Pylonen om: wegwerk klaar",
+             "Rode auto rijdt rondjes: elk rondje bonus",
+             "Pick-up: laadt je bal naar de kuil = multibal", "Flitspaal links: snel = bonus", "Pylonen om: wegwerk klaar",
              "Busbaan (links): rij mee" },
 }
 do
@@ -123,6 +124,8 @@ do
             else consider(o, 0) end
         end
         if not G.red.hidden then consider(G.red, 0) end
+        local k = G.truck
+        if k and not k.hidden and k ~= c then consider(k, k.path and 0 or k.v or 0) end
         return best, lv
     end
     local function drive(G, c, dt)
@@ -203,6 +206,8 @@ do
                 if o.state == "drive" and overlap(r, x, y, o, o.x, o.y + o.dir * o.v * 0.4, 4) then return false end
             end
         end
+        local k = G.truck
+        if k and not k.hidden and overlap(r, x, y, k, k.x, k.y, 8) then return false end
         return true
     end
     local function red_bumps(G, P, r, x, y)            -- shoved into others: they go off the road
@@ -241,6 +246,8 @@ do
         for _, o in ipairs(G.cars) do
             if o.state ~= "tow" and overlap(r, x, y, o, o.x, o.y, 2) and (o.y - r.y) * r.dir > 0 then return o end
         end
+        local k = G.truck
+        if k and not k.hidden and overlap(r, x, y, k, k.x, k.y, 2) and (k.y - r.y) * r.dir > 0 then return k end
     end
     local function red_clear(G, r, x, look)
         if x < RD.x0 + 26 or x > RD.x1 - 26 then return false end
@@ -248,7 +255,7 @@ do
         return true
     end
     local function red_shove(G, P, r, o)
-        if (o.shoved or 0) > now() then return end
+        if o.pickup or (o.shoved or 0) > now() then return end
         o.shoved = now() + 0.8
         local side = o.x >= r.x and 1 or -1
         crash(G, o, side * (140 + random() * 60), r.dir * 90, side * r.dir * (1 + random()), true)
@@ -283,13 +290,15 @@ do
                 s = s - l
             end
         end
-        local s1 = u.s + 150 * max(0.6, min(1.3, G.flow)) * dt
+        local s1 = u.s + (r.pickup and 95 or 150) * max(0.6, min(1.3, G.flow)) * dt
         local nx, ny, a, done = at(s1)
         local blocker
         for _, o in ipairs(G.cars) do
             if o.state ~= "tow" and overlap(r, nx, ny, o, o.x, o.y, -6) then blocker = o end
         end
-        if blocker and u.wait < 0.6 then u.wait = u.wait + dt return true end
+        if r.pickup and not blocker and not G.red.hidden and overlap(r, nx, ny, G.red, G.red.x, G.red.y, -6) then blocker = G.red end
+        if blocker and u.wait < (r.pickup and 1.5 or 0.6) then u.wait = u.wait + dt return true end
+        if blocker and r.pickup then blocker = nil end   -- waited long enough: it squeezes past
         if blocker then red_shove(G, P, r, blocker) end
         u.s, u.wait, r.x, r.y = s1, 0, nx, ny
         local da = (a - r.a + pi) % (2 * pi) - pi                     -- turn smoothly onto the heading
@@ -378,6 +387,130 @@ do
         r.a = base() + r.tilt
     end
 
+    -- ── the pickup and the pothole ──
+    -- A big pickup drives the red car's round (top curve, under the viaduct), but behaves: lane
+    -- centres, keeps its distance, waits. Hit it empty: it loads the ball (a new one is launched)
+    -- and takes it to the pothole on the left carriageway. Hit it empty again while the pothole
+    -- holds a ball: it loads this one and the pothole lets go of its own. A loaded pickup only gets
+    -- bumped. Multiball without a limit. No ball loose on the table: the stored one comes back.
+    local HOLE_LANE, HOLE_Y = 2, 470
+    local function new_truck()
+        return { pickup = true, lane = 5, x = LANES[5].x, y = 660, a = -pi / 2, len = 124, wid = 54, dir = -1,
+                 v = 0, v0 = 92, state = "drive", cool = 0, rvx = 0, rvy = 0 }
+    end
+    local function release_hole(G, P)
+        local b = G.hole.ball
+        if not b then return end
+        G.hole.ball = nil
+        b.held, b.hidden, b.eject_t = nil, nil, now() + 0.8
+        b.vx, b.vy = (random() - 0.5) * 500, 260
+        P.sound("bonus", 0.2)
+    end
+    local function truck_load(G, P, b)
+        local k = G.truck
+        b.held, b.vx, b.vy = math.huge, 0, 0
+        k.load = b
+        P.add(pts(G, 1000))
+        P.multiball()
+        if G.hole.ball then
+            release_hole(G, P)
+            P.msg("KUIL LEEG: MULTIBAL!", 2.5)
+        else P.msg("OPGELADEN!", 2) end
+        P.sound("boost", 0.3)
+    end
+    local function lane_free(G, k, x)                      -- room to change into a lane at x
+        for _, o in ipairs(G.cars) do
+            if o.state ~= "tow" and overlap(k, x, k.y, o, o.x, o.y, 14) then return false end
+            if o.state == "drive" and overlap(k, x, k.y, o, o.x, o.y + o.dir * o.v * 0.6, 8) then return false end
+        end
+        return G.red.hidden or not overlap(k, x, k.y, G.red, G.red.x, G.red.y, 14)
+    end
+    local function truck_drive(G, P, dt)
+        local k, t = G.truck, now()
+        if k.rvx ~= 0 or k.rvy ~= 0 then                   -- bumped by the ball: a short shove
+            local sp = sqrt(k.rvx * k.rvx + k.rvy * k.rvy)
+            local ns = max(0, sp - 600 * dt)
+            local nx, ny = k.x + k.rvx * dt, k.y + k.rvy * dt
+            if nx > RD.x0 + 30 and nx < RD.x1 - 30 then k.x = nx end
+            if ny > RD.y0 + 70 and ny < RD.y1 - 70 then k.y = ny end
+            if sp > 0 then k.rvx, k.rvy = k.rvx * ns / sp, k.rvy * ns / sp end
+            if ns < 6 then k.rvx, k.rvy = 0, 0 end
+            return
+        end
+        if k.path then
+            if follow(G, P, k, t, dt) then return end
+            local best, bd = 1, 1e9
+            for i, l in ipairs(LANES) do if l.dir > 0 and abs(l.x - k.x) < bd then best, bd = i, abs(l.x - k.x) end end
+            k.path, k.dir, k.lane, k.v, k.a = nil, 1, best, 40, pi / 2
+        end
+        if k.hidden then
+            if t < k.hidden then return end
+            local ups = {}
+            for i, l in ipairs(LANES) do if l.dir < 0 then ups[#ups + 1] = i end end
+            for _ = 1, 6 do                                    -- a lane with room at the viaduct
+                local i = ups[random(#ups)]
+                local y = RD.y1 + k.len / 2 + 6
+                local ok = true
+                for _, o in ipairs(G.cars) do
+                    if o.lane == i and o.state ~= "tow" and abs(o.y - y) < (o.len + k.len) / 2 + 30 then ok = false end
+                end
+                if ok then
+                    k.hidden, k.lane, k.dir, k.x, k.y, k.a, k.v = nil, i, -1, LANES[i].x, y, -pi / 2, 50
+                    break
+                end
+            end
+            if k.hidden then k.hidden = t + 0.3 end
+            return
+        end
+        if k.dir < 0 and k.y < RD.y0 + 60 then             -- the top: round the curve
+            local downs = {}
+            for i, l in ipairs(LANES) do if l.dir > 0 then downs[#downs + 1] = l.x end end
+            local x2 = k.load and LANES[HOLE_LANE].x or downs[random(#downs)]
+            k.path = { pts = top_path(k.x, k.y, x2, RD.y0 + 110), s = 0, wait = 0 }
+            return
+        end
+        if k.dir > 0 and k.y > RD.y1 + k.len / 2 + 6 then k.hidden = t + 2.5 return end
+        -- loaded, on the way down: into the pothole's lane when there's room
+        if k.load and k.dir > 0 and k.lane ~= HOLE_LANE and k.y < HOLE_Y - 90 and abs(k.x - LANES[k.lane].x) < 1
+           and lane_free(G, k, LANES[HOLE_LANE].x) then
+            k.lane = HOLE_LANE
+        end
+        local lx = LANES[k.lane].x
+        k.x = k.x + max(-70 * dt, min(70 * dt, lx - k.x))
+        drive(G, k, dt)                                    -- like all traffic: keeps its distance
+        local steer = (lx - k.x) * -k.dir * 0.004
+        k.a = (k.dir > 0 and pi / 2 or -pi / 2) + max(-0.25, min(0.25, steer))
+    end
+    local function truck_tick(G, P)
+        local k, H, t = G.truck, G.hole, now()
+        if k.load then
+            local b = k.load
+            b.x, b.y = k.x - cos(k.a) * k.len * 0.24, k.y - sin(k.a) * k.len * 0.24
+            b.vx, b.vy = 0, 0
+            b.hidden = k.hidden or b.y > RD.y1
+            if not H.ball and k.dir > 0 and not k.path and abs(k.x - H.x) < 16 and abs(b.y - H.y) < 12 then
+                k.load, H.ball = nil, b                    -- into the pothole
+                b.x, b.y, b.hidden = H.x, H.y, nil
+                H.t = t
+                P.add(pts(G, 500))
+                P.msg("IN DE KUIL!", 1.8)
+                P.sound("crash", 0.1)
+            end
+        end
+        local loose = 0
+        for _, b in ipairs(G.balls) do if not b.held then loose = loose + 1 end end
+        if loose == 0 and #G.balls > 0 then                -- nothing in play: a stored ball comes back
+            if H.ball then release_hole(G, P); P.msg("UIT DE KUIL!", 1.5)
+            elseif k.load and not k.hidden and not k.path and k.y > RD.y0 + 40 and k.y < RD.y1 - 40 then
+                local b = k.load
+                k.load = nil
+                b.held, b.hidden, b.eject_t = nil, nil, t + 0.8
+                b.vx, b.vy = (random() - 0.5) * 300, 200
+                P.msg("LAADKLEP OPEN!", 1.5)
+            end
+        end
+    end
+
     -- ── the game ──
     function T.reset(G, P)
         setup(P)
@@ -385,12 +518,15 @@ do
         G.flow, G.wave_until, G.jam_until, G.bump_t = 1, 0, 0, -10
         G.cars, G.spawn = {}, {}
         G.red = new_red()
+        G.truck = new_truck()
+        G.hole = { x = LANES[HOLE_LANE].x, y = HOLE_Y }
         for i in ipairs(LANES) do                         -- a busy road from the start
             G.spawn[i] = random() * 2
             local y = RD.y0 + 30 + random() * 80
             while y < RD.y1 - 30 do
                 local c = new_car(i, y)
-                if not overlap(G.red, G.red.x, G.red.y, c, c.x, c.y, 30) then G.cars[#G.cars + 1] = c end
+                if not overlap(G.red, G.red.x, G.red.y, c, c.x, c.y, 30)
+                   and not overlap(G.truck, G.truck.x, G.truck.y, c, c.x, c.y, 30) then G.cars[#G.cars + 1] = c end
                 y = y + c.len + 90 + random() * 160
             end
         end
@@ -412,6 +548,9 @@ do
                 for _, o in ipairs(G.cars) do
                     if o.lane == i and o.state == "drive" and abs(o.y - c.y) < (o.len + c.len) / 2 + 30 then free = false end
                 end
+                local k = G.truck
+                if k.path and l.dir > 0 then free = false end   -- the pickup is coming down there
+                if not k.hidden and abs(k.x - c.x) < LW * 0.8 and abs(k.y - c.y) < (k.len + c.len) / 2 + 30 then free = false end
                 if free then
                     G.cars[#G.cars + 1] = c; n = n + 1
                     G.spawn[i] = 0.9 + random() * 2.4
@@ -425,6 +564,8 @@ do
             elseif c.state == "back" then straighten(c, t) end
         end
         red_drive(G, P, dt)
+        truck_drive(G, P, dt)
+        truck_tick(G, P)
         local keep = {}
         for _, c in ipairs(G.cars) do
             local gone
@@ -482,6 +623,20 @@ do
                 end
             end
         end
+        local k = G.truck
+        if not k.hidden and k.y < RD.y1 then
+            local hit, sp, nx, ny = hit_car(P, b, k)
+            if hit and t > k.cool then
+                k.cool = t + 0.4
+                if not k.load then truck_load(G, P, b)    -- in the back it goes; a new ball
+                else                                      -- full: it only gets bumped
+                    local kk = min(220, sp * 0.25 + 60)
+                    k.rvx, k.rvy = -nx * kk, -ny * kk * 0.5
+                    P.add(pts(G, 50))
+                end
+                return
+            end
+        end
         local r = G.red
         if r.hidden or r.y > RD.y1 then return end     -- under the viaduct
         local hit, sp, nx, ny, lu = hit_car(P, b, r)
@@ -507,11 +662,15 @@ do
     end
 
     -- script-message pinball-test wave|jam|bump, or keys g / j / x: the effects on demand (testing, showing)
-    T.test_keys = { g = "wave", j = "jam", x = "bump" }   -- not b: b = both buttons
+    T.test_keys = { g = "wave", j = "jam", x = "bump", p = "pickup" }   -- not b: b = both buttons
     function T.test(G, P, what)
         local t, r = now(), G.red
         if what == "wave" then G.wave_until, G.jam_until = t + 8, 0; P.msg("GROENE GOLF!", 2); P.sound("boost", 0.5)
         elseif what == "jam" then G.jam_until, G.wave_until = t + 8, 0; G.km = G.km + 3; P.msg(fmt("FILE: %d KM", G.km), 2); P.sound("jam", 0.5)
+        elseif what == "pickup" then                      -- as if the ball hit the empty pickup
+            if not G.truck.load then
+                for _, b in ipairs(G.balls) do if not b.held and not b.lane then truck_load(G, P, b) break end end
+            end
         elseif what == "bump" then r.bumped = {}; r.rvx, r.rvy = (r.x < 300 and 1 or -1) * 420, 0; P.sound("honk", 0.3) end
     end
 
@@ -580,6 +739,39 @@ do
             .. box(r, -l - 4, -l + 3, -w - 2, w + 2))                           -- and a spoiler
         add("FFF8D0", box(r, l - 4, l, -w + 4, -w + 12) .. box(r, l - 4, l, w - 12, w - 4))
     end
+    local P_thick
+    local function truck_paths(add, k, t)
+        local l, w = k.len / 2, k.wid / 2
+        local body = { l - 10, -w, l, -w + 10, l, w - 10, l - 10, w, -l + 4, w, -l, w - 4, -l, -w + 4, -l + 4, -w }
+        add("000000", poly(k, body, 7, 9), 140)
+        add("E8711A", poly(k, body))                                            -- orange
+        add("3A3D42", box(k, -l + 6, -l * 0.08, -w + 6, w - 6))                 -- the load bed
+        add("2A2C30", box(k, -l + 14, -l * 0.12, -w + 13, -w + 16) .. box(k, -l + 14, -l * 0.12, -2, 1)
+            .. box(k, -l + 14, -l * 0.12, w - 16, w - 13))                        -- its ribs
+        add("C45E12", box(k, -l * 0.08, -l * 0.02, -w + 4, w - 4) .. box(k, -l, -l + 5, -w + 3, w - 3))
+        add("1C2229", poly(k, { l * 0.30, -w + 7, l * 0.62, -w + 11, l * 0.62, w - 11, l * 0.30, w - 7 })
+            .. box(k, l * 0.02, l * 0.10, -w + 8, w - 8))                         -- windscreen, rear window
+        local on = math.floor(t * 4) % 2 == 0                                   -- the light bar
+        add(k.load and (on and "FFB000" or "6A4A10") or "8A6A30", box(k, l * 0.12, l * 0.2, -w + 8, -2))
+        add(k.load and (on and "6A4A10" or "FFB000") or "8A6A30", box(k, l * 0.12, l * 0.2, 2, w - 8))
+        add("D8DCE2", box(k, l - 3, l + 2, -w + 6, w - 6))                       -- the bull bar
+        add("FFF8D0", box(k, l - 5, l, -w + 4, -w + 13) .. box(k, l - 5, l, w - 13, w - 4))
+    end
+    local function hole_paths(put, H, t)
+        local p = {}
+        local rr = { 30, 24, 33, 27, 22, 31, 26, 34, 23, 29 }
+        for i = 1, #rr do
+            local a = (i - 1) / #rr * 2 * pi
+            p[#p + 1] = fmt("%d %d", H.x + rr[i] * cos(a), H.y + rr[i] * 0.75 * sin(a))
+        end
+        put("5C5A55", "m " .. p[1] .. " l " .. table.concat(p, " ", 2) .. " ")              -- broken edge
+        put("101012", A.circle(H.x + 1, H.y + 1, 19))
+        put("1C1C1F", P_thick(H.x - 30, H.y - 26, H.x - 14, H.y - 16, 3) .. P_thick(H.x + 22, H.y + 18, H.x + 38, H.y + 30, 3))
+        if H.ball then                                                          -- full: hit the pickup again
+            local k = 0.5 + 0.5 * sin(t * 6)
+            put("F2C230", A.circle(H.x, H.y, 34 + 6 * k), math.floor(150 + 80 * k))
+        end
+    end
     local function lane_blocked(G, l)
         for _, c in ipairs(G.cars) do
             if (c.state == "crash" or c.state == "wreck") and abs(c.x - l.x) < LW * 0.6 and c.y > RD.y0 and c.y < RD.y1 then
@@ -601,6 +793,8 @@ do
         end
         local clip = function(col, path, alpha) add_to("clip", col, path, alpha) end
         local free = function(col, path, alpha) add_to("free", col, path, alpha) end
+        P_thick = P.thick
+        if G.hole then hole_paths(put, G.hole, t) end
         local fast = G.flow > 1.3
         for _, c in ipairs(G.cars) do
             if c.state == "drive" then
@@ -613,6 +807,11 @@ do
         end
         if G.red.path or G.red.y < RD.y0 + 50 then red_paths(free, G.red)   -- round the top: in sight
         elseif not G.red.hidden then red_paths(clip, G.red) end
+        local k = G.truck
+        if k then
+            if k.path or k.y < RD.y0 + 50 then truck_paths(free, k, t)
+            elseif not k.hidden then truck_paths(clip, k, t) end
+        end
         for _, k in ipairs(order) do
             local bk = buckets[k]
             if bk.clip then

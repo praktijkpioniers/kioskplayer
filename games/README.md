@@ -97,12 +97,19 @@ Simple arcade games playable with two buttons, to learn what Lua + mpv can carry
   lane lines, overtaking either side and shoving a car that blocks it out of the way, past the gantry
   and round the table's curved top (in sight), down the left one and under the viaduct, a round out
   of sight (2 s, the ball can't hit it there), back up on the right = a lap (RONDJE: 1000 + 250 per lap, up to
-  2500). It can't be knocked off the road, only pushed around: hit from behind = green wave (all
+  2500). It can't be knocked off the road, only pushed around (see below).
+  The orange pickup drives the same round but behaves (lane centres, keeps its distance, never
+  shoves). Hit it empty: the ball goes in its bed (held, carried, hidden under the viaduct), a new
+  ball is launched, and it takes the ball to the pothole on the left carriageway (it changes into
+  that lane when there's room). Hit it empty again while the pothole holds a ball: it loads this
+  one and the pothole lets its ball go. Multiball without a limit. Hit full, it only gets bumped.
+  No ball loose on the table: the pothole's (else the pickup's) ball comes back into play.
+  The red car: hit from behind = green wave (all
   traffic x1.9, points x2, 8 s), head-on = jam (traffic x0.12, km grow), from the side it slides,
   and shoving a car off the road = BUMP BONUS. Matrix signs on the gantry: red cross over a lane
   with a wreck, 50 in a jam, green arrows in a green wave. The playfield is drawn to the exact
   lanes by `tools/pinball_road.py` (not homeAI). Test/demo: `script-message pinball-test
-  wave|jam|bump`, or keys g / j / x (not b: that is both buttons).
+  wave|jam|bump|pickup`, or keys g / j / x / p (not b: that is both buttons).
   Sound: `A.sound(name)` plays `games/sfx/<name>.wav` (paplay, else aplay) - only for a person
   playing, never in attract mode (`script-message pinball-sound on` for a demo). The effects are
   synthesised by `tools/make_sfx.py` (boost, jam, crash, honk, bonus).
