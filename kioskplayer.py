@@ -184,6 +184,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Tags seen and readers learned are kept in rfid_state_dir (the web page shows them).
     "rfid_enabled": True,
     "rfid_tags": {},
+    # films with story variants (Dubaai: one passage differs for visitors from "buiten" or
+    # "binnen" de linie; extra audio tracks marked "variant" in <name>.languages.json): which cut
+    # to play; "" = the plain one. Later chosen per visitor, not here.
+    "story_variant": "",
     # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
     # language, here on the screen without asking the registry: {"0004123456": "themes:toggle", ...}.
     # Actions: themes:on, themes:off, themes:toggle (seasonal theming; shared with the room like the
@@ -1487,9 +1491,28 @@ class App:
         each only when mpv has that track; (None, None) when the file has no such list."""
         idx = mlang.track_index(self._current_video_path())
         a, s = idx.get(mlang.norm_lang(pref), (None, None))
+        var = self._story_variant()
+        if var and mlang.norm_lang(pref) + "-x-" + var in idx:   # this film's cut for that visitor
+            a, s = idx[mlang.norm_lang(pref) + "-x-" + var]
         has = lambda ty, i: i is not None and any(t.get("type") == ty and t.get("id") == i
                                                   and not t.get("external") for t in tl)
         return (a if has("audio", a) else None), (s if has("sub", s) else None)
+
+    def _story_variant(self) -> str:
+        """Which cut of a film with story variants to play ("buiten", "binnen"; "" = the plain
+        one). The selection hook: for now the config's story_variant; later the visitor's tag
+        (postal code / the exhibit plan's lookup), decided elsewhere."""
+        return str(self.cfg.get("story_variant") or "").strip().lower()
+
+    def _variant_audio(self, lang: object, tl: list[dict]) -> Optional[int]:
+        """The audio track of the story variant (story_variant) of this language, when the playing
+        file has one and mpv has that track; else None."""
+        var = self._story_variant()
+        if not var or not lang:
+            return None
+        a = mlang.track_index(self._current_video_path()).get(f"{mlang.norm_lang(lang)}-x-{var}", (None,))[0]
+        return a if a is not None and any(t.get("type") == "audio" and t.get("id") == a
+                                          and not t.get("external") for t in tl) else None
 
     def _lang_available(self, lang: str) -> bool:
         """Does the playing video have this language: audio, subtitles or a language file?"""
@@ -1675,8 +1698,9 @@ class App:
                 sub = next((t["id"] for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)
                             and mlang.same_lang(t.get("lang"), pref)), None)
             if sub is not None:
-                aud = next((t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")
-                            and mlang.same_lang(t.get("lang"), self.default_lang)), None)
+                aud = self._variant_audio(self.default_lang, tl) or next(
+                    (t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")
+                     and mlang.same_lang(t.get("lang"), self.default_lang)), None)
                 if aud is None:
                     aud = next((t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")), None)
                 log(f"LANG {pref}: subtitles only now, audio {self.default_lang}")
@@ -1692,8 +1716,9 @@ class App:
             pref = None                                  # no subtitles in it: plain default
         if pref is None:
             # nobody chose: the default language's audio (subtitles as mpv/the file has them)
-            want = next((t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")
-                         and mlang.same_lang(t.get("lang"), self.default_lang)), None)
+            want = self._variant_audio(self.default_lang, tl) or next(
+                (t["id"] for t in tl if t.get("type") == "audio" and not t.get("external")
+                 and mlang.same_lang(t.get("lang"), self.default_lang)), None)
             cur = next((t["id"] for t in tl if t.get("type") == "audio" and t.get("selected")), None)
             if want is not None and want != cur:
                 log(f"LANG default {self.default_lang}: audio track {want}")
@@ -1707,6 +1732,8 @@ class App:
         subs = [t for t in tl if t.get("type") == "sub" and isinstance(t.get("id"), int)]
         own = [t for t in audio if not t.get("external")]
         original = own[0]["id"] if own else (audio[0]["id"] if audio else None)
+        if own:                                          # the original in this visitor's cut, if any
+            original = self._variant_audio(own[0].get("lang"), tl) or original
 
         def set_sub(sid: Any) -> None:
             try:

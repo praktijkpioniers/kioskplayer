@@ -90,6 +90,18 @@ check("revoiced track", mlang.track_index(td5 / "W.dub20.mkv"),
 check("clear label", mlang.label("nl-x-clear"), "Nederlands (extra duidelijk)")
 check("clear is Dutch", mlang.same_lang("nl-x-clear", "nl"), True)
 
+# Dubaai's story variants: the very last audio tracks, nothing else shifts; no subtitles of their own
+td6 = Path(tempfile.mkdtemp()); (td6 / "Pop.dub20.mkv").write_text("x")
+(td6 / "Pop.dub20.languages.json").write_text(_json.dumps({"languages": [
+    {"lang": "nl", "track": "audio", "original": True, "subtitles": True},
+    {"lang": "en", "track": "audio", "original": True, "subtitles": True},
+    {"lang": "nl", "track": "audio", "subtitles": False, "revoiced": True},
+    {"lang": "nl", "track": "audio", "original": True, "variant": "buiten", "title": "Nederlands (buiten de linie)", "subtitles": False},
+    {"lang": "nl", "track": "audio", "original": True, "variant": "binnen", "title": "Nederlands (binnen de linie)", "subtitles": False}]}))
+check("story variants", mlang.track_index(td6 / "Pop.dub20.mkv"),
+      {"nl": (1, 1), "en": (2, 2), "nl-x-clear": (3, None), "nl-x-buiten": (4, 1), "nl-x-binnen": (5, 1)})
+check("variant is Dutch", mlang.same_lang("nl-x-buiten", "nl"), True)
+
 # ── tag readers: typing speed ─────────────────────────────────────────────────
 got: list[str] = []
 tr = tagreader.TagReaders(on_tag=lambda t, i: got.append(t), log=lambda m: None,
