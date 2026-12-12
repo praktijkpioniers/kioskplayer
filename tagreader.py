@@ -28,7 +28,7 @@ import struct
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 EV_KEY = 0x01
 EVIOCGRAB = 0x40044590                     # _IOW('E', 0x90, int)
@@ -47,9 +47,13 @@ KEY_ENTER, KEY_KPENTER, KEY_LEFTSHIFT, KEY_RIGHTSHIFT = 28, 96, 42, 54
 _CHARS = {2: "1", 3: "2", 4: "3", 5: "4", 6: "5", 7: "6", 8: "7", 9: "8", 10: "9", 11: "0",
           71: "7", 72: "8", 73: "9", 75: "4", 76: "5", 77: "6", 79: "1", 80: "2", 81: "3", 82: "0",
           12: "-", 74: "-", 52: ".", 83: ".", 51: ","}
+# keys an ordinary keyboard may use as the player's buttons (keyboard_buttons in config.json)
+KEY_CODES = {"KEY_LEFT": 105, "KEY_RIGHT": 106, "KEY_UP": 103, "KEY_DOWN": 108, "KEY_SPACE": 57,
+             **{f"KEY_F{i}": 58 + i for i in range(1, 11)}, "KEY_F11": 87, "KEY_F12": 88}
 for _code, _ch in zip([16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 30, 31, 32, 33, 34, 35, 36, 37, 38,
                        44, 45, 46, 47, 48, 49, 50], "qwertyuiopasdfghjklzxcvbnm"):
     _CHARS[_code] = _ch
+    KEY_CODES[f"KEY_{_ch.upper()}"] = _code
 
 
 def _bits(text: str) -> int:
@@ -84,8 +88,11 @@ class TagReaders:
     def __init__(self, on_tag: Callable[[str, dict], None], log: Callable[[str], None] = print,
                  state_file: Optional[Path] = None, min_len: int = 4, max_len: int = 40,
                  max_gap_s: float = 0.035, repeat_s: float = 1.5, input_dir: str = "/dev/input",
-                 sys_dir: str = "/sys/class/input"):
+                 sys_dir: str = "/sys/class/input",
+                 on_key: Optional[Callable[[int, bool], None]] = None, button_keys: Iterable[int] = ()):
         self.on_tag = on_tag
+        # an ordinary keyboard's button keys (never a reader's): on_key(code, down)
+        self.on_key, self.button_keys = on_key, set(button_keys)
         self.log = log
         self.state_file = state_file
         self.min_len, self.max_len = min_len, max_len
@@ -189,6 +196,14 @@ class TagReaders:
     # ── keys ─────────────────────────────────────────────────────────────────
     def feed(self, dev: Device, t: float, code: int, value: int) -> None:
         """One key event (value 1 down, 0 up, 2 repeat) of a device."""
+        if code in self.button_keys and not dev.grabbed and self.on_key is not None:
+            if value in (0, 1):                         # a button key: down/up (holds count)
+                try:
+                    self.on_key(code, value == 1)
+                except Exception as e:
+                    self.log(f"TAG key handler failed: {e!r}")
+            dev.buf = ""
+            return
         if code in (KEY_LEFTSHIFT, KEY_RIGHTSHIFT):
             dev.shift = value != 0
             return

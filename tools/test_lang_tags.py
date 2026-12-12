@@ -184,5 +184,19 @@ app.videos = [td4 / "Anne.mp4"]; app.active_video = 0; app.lang_variants = {}
 for (lang, fb), want in [(("pt", "en"), "en"), (("de", "en"), "de"), (("is", "da"), "is"), (("pt", ""), "pt")]:
     check(f"registry {lang}/{fb or '-'} on a subtitles-only video", app._pick_lang(lang, fb), want)
 
+
+# ── an ordinary keyboard as the buttons (keyboard_buttons) ───────────────────
+keys: list = []
+trk = tagreader.TagReaders(on_tag=lambda t, i: keys.append(("tag", t)), log=lambda m: None,
+                           on_key=lambda c, d: keys.append((c, d)), button_keys={105, 106, 19, 34})
+kbd = tagreader.Device("/dev/input/event0", {"name": "AT Translated Set 2 keyboard", "id": "0001:0001", "phys": "", "event": "event0"})
+for code, val in [(106, 1), (106, 2), (106, 0), (34, 1), (34, 0)]:
+    trk.feed(kbd, _time.time(), code, val)
+check("keyboard buttons: down/up, repeats ignored", keys, [(106, True), (106, False), (34, True), (34, False)])
+rdr = tagreader.Device("/dev/input/event5", {"name": "USB RMD 6300", "id": "34d3:0001", "phys": "", "event": "event5"})
+rdr.grabbed = True; keys.clear()
+trk.feed(rdr, _time.time(), 106, 1)
+check("a reader's keys are never buttons", keys, [])
+check("key names", (tagreader.KEY_CODES["KEY_R"], tagreader.KEY_CODES["KEY_G"], tagreader.KEY_CODES["KEY_LEFT"]), (19, 34, 105))
 print("ALL OK" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)
