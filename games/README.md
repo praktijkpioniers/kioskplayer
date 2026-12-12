@@ -261,7 +261,20 @@ size once, in /tmp, and menu.lua shows one as a bitmap overlay); the last line, 
 not mpv's keydown/keyup: mpv lets one emulated key be down at a time, so both together never
 arrived). Back to normal: the tag again, STOPPEN,
 `games_timeout_s` (90) without a press, both buttons held 3 s in the menu (in a game: back to the
-menu), or **any visitor's tag** (the screen is theirs; their language is then chosen).
+menu), or **any visitor's tag** (the screen is theirs; their language is then chosen). The tag
+again and STOPPEN start the film at once: on from where it was if the arcade opened over it
+(`loadfile ... start=`), else from the start; the time-out goes back to what was there (the film
+where it was, or the idle screen).
+
+The end of a played game (not the robot's): the game calls `A.game_over(again)` and arcade.lua
+puts its end screen over the last picture (the game plays on 1.2 s, then stands still): green
+(left) = `again()`, red (right) = back to the menu (`game-back`). A press counts only when it
+starts after those 1.2 s (the last flipper press mustn't choose); both together = nothing; no
+choice in 20 s = `game.reset()`, the robot plays.
+
+Sound: off when the arcade opens (`gamemode.begin()` sets the script-opt `arcade-sound=off`); the
+menu's GELUID line switches it (every script reads the option live, `A.sound`). The admin screen
+beeps regardless (`A.always_sound`).
 The game says `game-started` and `game-result {...}` (logged now; later: per tag to a server).
 Tests: `python3 tools/test_gamemode.py` (no mpv); `python3 tools/e2e_games.py <repo> <empty dir>`
 (real mpv, no display needed).

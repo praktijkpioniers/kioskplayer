@@ -565,6 +565,16 @@ class MpvIpc:
     def command(self, *args: Any) -> None:
         self.command_reply(*args)
 
+    def command_named(self, cmd: dict[str, Any]) -> None:
+        """A command with named arguments ({"name": "loadfile", "url": ..., "options": ...}): the
+        same on every mpv, where positional loadfile changed in 0.38 (an index before the options)."""
+        if self._sock is None:
+            raise RuntimeError("mpv IPC not connected")
+        with self._send_lock:
+            req_id = self._next_id
+            self._next_id += 1
+            self._sock.sendall((json.dumps({"command": cmd, "request_id": req_id}) + "\n").encode("utf-8"))
+
     def command_reply(self, *args: Any) -> dict[str, Any]:
         if self._sock is None:
             raise RuntimeError("mpv IPC not connected")
@@ -807,10 +817,14 @@ class MpvRenderer:
             except Exception:
                 pass
 
-    def play_video(self, path: Path, loop_inf: bool) -> None:
+    def play_video(self, path: Path, loop_inf: bool, start_s: Optional[float] = None) -> None:
         self._showing_idle = False
-        log(f"mpv loadfile {path} loop_inf={loop_inf}")
-        self.ipc.command("loadfile", str(path), "replace")
+        log(f"mpv loadfile {path} loop_inf={loop_inf}" + (f" start={start_s:.1f}" if start_s else ""))
+        if start_s:                                   # (per file: the next one starts at 0 again)
+            self.ipc.command_named({"name": "loadfile", "url": str(path), "flags": "replace",
+                                    "options": f"start={start_s:.2f}"})
+        else:
+            self.ipc.command("loadfile", str(path), "replace")
         self.ipc.set_property("loop-file", "inf" if loop_inf else "no")
 
     def stop_video(self) -> None:
@@ -1385,7 +1399,7 @@ class App:
             if on and self.state != "GAME":
                 self.enter_game(None)
             elif not on and self.state == "GAME":
-                self.leave_game()
+                self.leave_game("play")
         elif area == "admin":
             here = self.state == "GAME" and self.games.name == ADMIN
             on = not here if verb == "toggle" else verb == "on"
@@ -1452,7 +1466,7 @@ class App:
 
     def _power_off(self) -> None:
         if self.state == "GAME":
-            self.leave_game()
+            self.leave_game("none")
         if self.state == "PLAYING":
             try:
                 self.renderer.stop_video()
@@ -1881,7 +1895,7 @@ class App:
             self._note_tag(tag, info, "screen off")
             return
         if self.state == "GAME":
-            self.leave_game()                 # a visitor's tag: the screen is theirs again
+            self.leave_game("none")           # a visitor's tag: the screen is theirs again
         lang = self.rfid_tags.get(self.tag_key(tag))
         if reg is not None:
             lang = self._pick_lang(reg["lang"], reg["fallback"]) or None
@@ -2487,7 +2501,15 @@ class App:
         if self.state != "GAME":
             if self.state == "SLEEP":
                 self._wake_display()
+            self._game_resume = None
+            if self.state == "PLAYING":       # where the film was: leaving the arcade goes on from there
+                try:
+                    self._game_resume = (self._current_video_path(),
+                                         float(self.renderer.ipc.get_property("time-pos", timeout_s=0.5) or 0))
+                except Exception:
+                    self._game_resume = (self._current_video_path(), 0.0)
             self._set_state("GAME")           # (themes: hidden)
+            self.games.begin()                # the arcade opens quiet
             try:
                 self.renderer.ipc.command("osd-overlay", 99, "ass-events", "", 1)
                 self.renderer.ipc.show_text("", 1)
@@ -2497,14 +2519,24 @@ class App:
         if not (self.games.start(name, opts) if name else self.games.open_menu()):
             self.leave_game()
 
-    def leave_game(self) -> None:
+    def leave_game(self, then: str = "back") -> None:
+        """Out of the arcade. then: "play" = the film at once (the staff tag again, the menu's
+        STOPPEN): on from where it was if one was playing, else from the start; "back" = what was
+        there before (the film where it was, or the idle screen; nobody played for a while);
+        "none" = nothing (the caller shows something itself: a visitor's tag, power off)."""
         self.games.stop()
         if self.state == "GAME":
             try:
                 self.renderer.ipc.set_property("pause", False)
             except Exception:
                 pass
-            self.enter_idle()
+            resume, self._game_resume = getattr(self, "_game_resume", None), None
+            if then == "none":
+                self.enter_idle()
+            elif resume or then == "play":
+                self.enter_playing(resume=resume)
+            else:
+                self.enter_idle()
 
     def enter_passkey(self) -> None:
         self._set_state("PASSKEY")
@@ -2525,7 +2557,7 @@ class App:
             self.active_video = 0
         self._render_menu()
 
-    def enter_playing(self) -> None:
+    def enter_playing(self, resume: Optional[tuple] = None) -> None:
         # Explicit play mode: VIDEO or SLIDESHOW.
         # No automatic fallback between them.
 
@@ -2577,7 +2609,10 @@ class App:
 
 
 
-        self.renderer.play_video(path, loop_inf=loop_inf)
+        start = None
+        if resume and resume[0] == path and resume[1] > 2:
+            start = resume[1]
+        self.renderer.play_video(path, loop_inf=loop_inf, start_s=start)
 
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -3300,7 +3335,7 @@ class App:
                     self.themes.tick(now)
 
                 if self.state == "GAME" and not self.games.tick(time.time()):
-                    self.leave_game()
+                    self.leave_game("back" if self.games.timed_out else "play")
 
                 if self.state == "PASSKEY":
                     t_last = self.passkey_last_input_t or self.passkey_started_t or now

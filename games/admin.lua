@@ -17,6 +17,7 @@
 local mp = require "mp"
 package.path = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "?.lua;" .. package.path
 local A = require "arcade"
+A.always_sound = true                    -- the staff screen beeps, sound on or off
 local utils = require "mp.utils"
 
 local W, H = A.W, A.H

@@ -170,7 +170,8 @@ local function update(dt)
             if s.x > stop then s.x = s.x - (s.boat and 110 or 80) * dt end
         end
         if t - G.end_t > 9 then
-            if G.win or G.auto then new_round(G.auto) else G.best = math.max(G.best, G.score); new_game(true) end
+            if G.win or G.auto then new_round(G.auto)
+            else G.best = math.max(G.best, G.score); A.game_over(function() new_game(false) end) end
         end
     end
 end

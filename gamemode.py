@@ -82,6 +82,7 @@ class GameMode:
         self.both_since: Optional[float] = None
         self.last_game: Optional[str] = None     # the menu opens on the game played last
         self.leave = False                       # the menu's STOPPEN: tick() says leave
+        self.timed_out = False                   # tick() said leave because nobody played
         self.configure(cfg)
 
     def configure(self, cfg: dict[str, Any]) -> None:
@@ -113,6 +114,15 @@ class GameMode:
     @property
     def in_menu(self) -> bool:
         return self.name == MENU
+
+    def begin(self) -> None:
+        """The arcade opens (from the film or the idle screen): sound off; the menu's GELUID line
+        switches it (script-opt arcade-sound, which every game script reads; arcade.lua A.sound)."""
+        self.timed_out = False
+        try:
+            self.ipc.command("change-list", "script-opts", "append", "arcade-sound=off")
+        except Exception as ex:
+            self.log(f"GAME sound not set off: {ex!r}")
 
     def open_menu(self) -> bool:
         """The arcade menu. It gets its games as script-opts (set before the script loads, so it
@@ -273,5 +283,6 @@ class GameMode:
             return self.open_menu()
         if now - self.last_press >= self.timeout_s:
             self.log(f"GAME {self.name}: nobody played for {self.timeout_s:.0f} s, leaving")
+            self.timed_out = True
             return False
         return True

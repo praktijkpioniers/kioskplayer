@@ -270,4 +270,59 @@ check("themes from the menu: at once", (m.cfg.get("themes_enabled"), infos()[-1]
 m._admin_set(json.dumps({"do": "admin:toggle"}))
 check("only themes/arcade/power from the menu", m.state, "GAME")
 
+# leaving the arcade: the film again, on from where it was (enter_game / leave_game for real,
+# the screen stubbed)
+class PlayIpc:
+    def __init__(self): self.cmds, self.named = [], []
+    def command(self, *a): self.cmds.append(a)
+    def command_named(self, c): self.named.append(c)
+    def show_text(self, *a): pass
+    def set_property(self, *a): pass
+    def get_property(self, name, timeout_s=1.0): return 123.4 if name == "time-pos" else None
+class PlayRenderer(kp.MpvRenderer):
+    def __init__(self):
+        self.ipc, self.loads = PlayIpc(), []
+    def load_idle(self, *a, **k): self.loads.append("idle")
+    def apply_color_from_cfg(self): pass
+class PlayGames:
+    name, timed_out = None, False
+    def __init__(self): self.calls = []
+    def begin(self): self.calls.append("begin")
+    def start(self, n, o=None): return True
+    def open_menu(self): self.calls.append("menu"); return True
+    def stop(self): self.calls.append("stop")
+def player(state):
+    a = app({})
+    a.renderer, a.games, a.state = PlayRenderer(), PlayGames(), state
+    film = tmp / "film.mp4"; film.write_bytes(b"")
+    a._current_video_path = lambda: film
+    a._scan_videos = lambda: [film]; a._scan_images = lambda: []
+    a._is_slideshow_mode = lambda: False
+    a._wake_display = lambda: None
+    a._render_idle = lambda: None
+    a.loop_mode, a.passkey_buf = "SINGLE", ""
+    a._preferred_language_active = lambda t: ""
+    a._set_state = lambda st: setattr(a, "state", st)
+    a._bg_path = lambda: tmp / "bg.png"
+    return a, film
+a, film = player("PLAYING")
+a.enter_game(None)
+check("the arcade opens quiet", a.games.calls[:2], ["begin", "menu"])
+a.leave_game("play")
+check("staff tag out: the film on from where it was", (a.state, a.renderer.ipc.named),
+      ("PLAYING", [{"name": "loadfile", "url": str(film), "flags": "replace", "options": "start=123.40"}]))
+a, film = player("IDLE")
+a.enter_game(None); a.leave_game("play")
+check("staff tag out from idle: the film from the start", (a.state, a.renderer.ipc.named, ("loadfile", str(film), "replace") in a.renderer.ipc.cmds),
+      ("PLAYING", [], True))
+a, film = player("IDLE")
+a.enter_game(None); a.leave_game("back")
+check("nobody played, opened from idle: idle again", a.state, "IDLE")
+a, film = player("PLAYING")
+a.enter_game(None); a.leave_game("back")
+check("nobody played, opened over the film: the film on", (a.state, len(a.renderer.ipc.named)), ("PLAYING", 1))
+a, film = player("PLAYING")
+a.enter_game(None); a.leave_game("none")
+check("a visitor's tag / power off: nothing started here", a.state, "IDLE")
+
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)

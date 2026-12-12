@@ -28,6 +28,11 @@
 -- A.report("result", {...}) sends script-message game-result <json> to the player.
 -- Backdrop: a full-screen fill under the game (game.backdrop "RRGGBB", false = none).
 -- game.stop(): called on game-stop, for the game's own cleanup (overlay-add sprites).
+-- The end of a played game: A.game_over(again) (only for a person's game, not the robot's) puts
+-- the end screen over the game's last picture: the game stops moving, green (left) = again(),
+-- red (right) = back to the menu; no choice in OVER_WAIT s = game.reset() (the robot plays).
+-- Sound: off unless the script-opt arcade-sound is "on" (the player sets it off when the arcade
+-- opens, the menu toggles it); A.always_sound = true for a screen that beeps regardless (admin).
 local mp = require "mp"
 local msg = require "mp.msg"
 local utils = require "mp.utils"
@@ -169,6 +174,7 @@ end
 local SFX_DIR = (debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "sfx/"
 local players, sfx_last = { { "paplay" }, { "aplay", "-q" } }, {}
 function A.sound(name, gap)
+    if not A.always_sound and (mp.get_opt("arcade-sound") or "on") ~= "on" then return end
     local t = mp.get_time()
     if t - (sfx_last[name] or -1) < (gap or 0.12) or not players[1] then return end
     sfx_last[name] = t
@@ -192,6 +198,26 @@ function A.attract_text(out, y, x, size)
     end
 end
 
+-- ── the end of a played game ──
+local OVER_WAIT, OVER_ARM = 20, 1.2       -- s until the robot; s before a button counts (the last
+                                          -- flipper press in the game shouldn't choose)
+local over = nil
+function A.game_over(again)
+    if not over then over = { t = mp.get_time(), again = again, pressed = {} }; msg.info("end screen") end
+end
+function A.is_over() return over ~= nil end
+
+local function over_panel(out)
+    local y, W = A.H - 110, A.W
+    out[#out + 1] = A.shape("000000", A.rect(0, y - 70, W, 140), 0, 0, 40)
+    local armed = mp.get_time() - over.t >= OVER_ARM
+    local fg = armed and "FFFFFF" or "808080"
+    out[#out + 1] = A.shape("30C040", A.circle(W / 2 - 560, y, 36))
+    out[#out + 1] = A.text(W / 2 - 505, y, 4, 56, fg, "NOG EEN KEER")
+    out[#out + 1] = A.shape("E03030", A.circle(W / 2 + 200, y, 36))
+    out[#out + 1] = A.text(W / 2 + 255, y, 4, 56, fg, "NAAR HET MENU")
+end
+
 -- ── the loop ──
 function A.run(game)
     local stats = { fps = 0, upd = 0, ren = 0, events = 0, bytes = 0 }
@@ -202,14 +228,38 @@ function A.run(game)
     local function fail(where, e)
         msg.error(game.name .. " " .. where .. ": " .. tostring(e))
         err_until, err_text = mp.get_time() + 3, tostring(e):sub(1, 120)
+        over = nil
         if game.reset then pcall(game.reset) end
+    end
+
+    -- the end screen's buttons: on letting go (like the menus), one side alone
+    local function over_button(side, ev)
+        if ev ~= "up" or mp.get_time() - over.t < OVER_ARM then return end
+        if not over.pressed[side] then return end            -- held from the game: a new press counts
+        if A.held.left or A.held.right then return end       -- the other one still down: wait
+        if over.chord then over.chord = false; return end    -- both were down together: nothing
+        local again = over.again
+        over = nil
+        msg.info(side == "left" and "end screen: again" or "end screen: to the menu")
+        if side == "left" then
+            local ok, er = pcall(again)
+            if not ok then fail("again", er) end
+        else
+            mp.commandv("script-message", "game-back")
+        end
     end
 
     local function tick()
         local t0 = mp.get_time()
         local dt = math.min(0.05, t0 - last)
         last = t0
-        local ok, e = pcall(game.update, dt)
+        local ok, e = true, nil
+        if over and t0 - over.t > OVER_WAIT then
+            over = nil
+            if game.reset then ok, e = pcall(game.reset) end
+        elseif not over or t0 - over.t < OVER_ARM then     -- the end plays out a moment, then stands still
+            ok, e = pcall(game.update, dt)
+        end
         if not ok then fail("update", e) end
         local t1 = mp.get_time()
         local out = {}
@@ -217,6 +267,7 @@ function A.run(game)
         A.objects = 0
         ok, e = pcall(game.draw, out)
         if not ok then fail("draw", e); out = {} end
+        if over then over_panel(out) end
         if t0 < err_until then
             out[#out + 1] = A.text(A.W / 2, A.H - 60, 5, 30, "FF6060", "fout: " .. err_text)
         end
@@ -247,6 +298,7 @@ function A.run(game)
             local t = mp.get_time()
             if e.event == "up" then
                 A.held[side] = false
+                if over then return over_button(side, "up") end
                 if game.release then                       -- how long it was held: long presses
                     local ok, er = pcall(game.release, side, t - held_t[side])
                     if not ok then fail("release", er) end
@@ -256,6 +308,12 @@ function A.run(game)
             if e.event == "repeat" then return end
             if e.event == "down" then A.held[side], held_t[side] = true, t else nudge[side] = t + 0.15 end
             last_press = t
+            if over then
+                if A.held.left and A.held.right then over.chord = true end
+                over.pressed[side] = mp.get_time() - over.t >= OVER_ARM
+                if e.event ~= "down" then over_button(side, "up") end
+                return
+            end
             if game.press then
                 local ok, er = pcall(game.press, side)
                 if not ok then fail("press", er) end
@@ -303,7 +361,7 @@ function A.run(game)
                 last_press = t
                 if t - active_t > 10 then active_t = t; A.report("active", {}) end
             end
-            if game.pad then
+            if game.pad and not over then
                 local ok, used = pcall(game.pad, name, ev)
                 if not ok then fail("pad", used) elseif used then return end
             end

@@ -232,6 +232,7 @@ local function update(dt)
                 G.rank = A.add_score("waaier", G.score)
                 A.report("result", { game = "waaier", place = G.place, score = G.score })
                 A.sound(G.place <= 3 and "bonus" or "jam")
+                A.game_over(function() new_race(false) end)
             end
         end
     elseif t - G.over_t > 8 then

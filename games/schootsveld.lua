@@ -99,7 +99,7 @@ local function update(dt)
         if not G.auto and A.idle() > 45 then new_game(true) end
     elseif G.state == "judge" and t - G.end_t > 9 then
         if G.auto then new_round(true)
-        elseif G.round >= 3 then G.best = math.max(G.best, G.score); new_game(true)
+        elseif G.round >= 3 then G.best = math.max(G.best, G.score); A.game_over(function() new_game(false) end)
         else new_round(false) end
     end
 end

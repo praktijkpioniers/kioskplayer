@@ -93,6 +93,7 @@ local function update()
             if not G.auto then
                 G.best = math.max(G.best, G.score)
                 A.report("result", { game = "seinpost", score = G.score, words = G.n })
+                A.game_over(function() new_game(false) end)
             end
         else
             G.state = "play"

@@ -56,7 +56,7 @@ def pump(s=0.6):
     while time.time() < end:
         app._handle_mpv_events()
         if app.state == "GAME" and not app.games.tick(time.time()):
-            app.leave_game()
+            app.leave_game("back" if app.games.timed_out else "play")
         time.sleep(0.05)
 
 def started():
@@ -81,6 +81,34 @@ press(RIGHT, 0.2); press(RIGHT, 0.2); press(LEFT, 0.2); both(1.2)
 expect("right, right, left = the second game; both = start it", app.games.name, "snake")
 expect("the menu ended itself", "[menu] menu stopped" in (S / "mpv.log").read_text(), True)
 expect("a button press counts as play (no time-out)", app.games.tick(time.time()), True)
+expect("the arcade opened quiet (arcade-sound=off)", ipc.get_property("options/script-opts").get("arcade-sound"), "off")
+
+# the end of a played game: the end screen, green (left) = again, red (right) = the menu
+def mpvlog(): return (S / "mpv.log").read_text()
+app.games.timeout_s = 60.0                       # (3 s: snake needs a few to run into the wall)
+press(RIGHT, 0.3)                                 # a person plays (the robot stops); snake runs into a wall
+for _ in range(100):
+    if "end screen" in mpvlog(): break
+    pump(0.2)
+expect("snake over: the end screen", "[snake] end screen" in mpvlog(), True)
+press(LEFT, 0.5)                                  # too soon (the last press in the game mustn't choose)
+expect("a button at once on the end screen: nothing yet", "end screen: again" in mpvlog(), False)
+pump(1.0); press(LEFT, 0.5)
+expect("green: again", ("end screen: again" in mpvlog(), app.games.name), (True, "snake"))
+for _ in range(100):
+    if sum(l.rstrip().endswith("[snake] end screen") for l in mpvlog().splitlines()) >= 2: break
+    pump(0.2)
+pump(1.4); press(RIGHT, 1.2)
+expect("red: back to the menu", ("end screen: to the menu" in mpvlog(), app.games.name), (True, "menu"))
+for _ in range(2): press(RIGHT, 0.2)              # menu on snake (played last): 2 down = GELUID
+both(0.6)
+expect("the menu's GELUID line: sound on", ipc.get_property("options/script-opts").get("arcade-sound"), "on")
+both(0.6)
+expect("again: off", ipc.get_property("options/script-opts").get("arcade-sound"), "off")
+for _ in range(2): press(LEFT, 0.2)               # back up to snake
+both(1.2)
+expect("and a game again", app.games.name, "snake")
+app.games.timeout_s = 3.0
 
 app.games.button("play", True); app.games.button("subtitle", True); pump(3.3)
 app.games.button("play", False); app.games.button("subtitle", False); pump(1.0)
@@ -93,7 +121,7 @@ expect("the tag again: back to normal", (app.state, app.games.name), ("IDLE", No
 expect("backdrop no longer paused", ipc.get_property("pause"), False)
 
 app._handle_tag("0000000201", dict(reader, id="r3")); pump(1.0)
-for _ in range(2): press(RIGHT, 0.2)            # it opens on snake (played last): 2 more = STOPPEN
+for _ in range(3): press(RIGHT, 0.2)            # it opens on snake (played last): invasie, GELUID, STOPPEN
 both(1.0)
 expect("STOPPEN (the last line): back to normal", app.state, "IDLE")
 

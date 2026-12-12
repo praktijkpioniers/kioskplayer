@@ -36,9 +36,30 @@ if opt and opt ~= "" then
 else
     for _, g in ipairs(ORDER) do games[#games + 1] = g end
 end
-local STOP = #games + 1                  -- the last line: back to the player
-
 local sel, chosen, chosen_t = 1, nil, 0
+local SOUND = #games + 1                 -- sound on / off for the games (off when the arcade opens)
+local STOP = #games + 2                  -- the last line: back to the player
+local function sound_on() return mp.get_opt("arcade-sound") == "on" end
+local function sound_info()
+    return sound_on() and { "GELUID: AAN", "kiezen = geluid uit", "60D0FF" }
+                      or { "GELUID: UIT", "kiezen = geluid aan", "8090A0" }
+end
+local function line_info(i)
+    if i == STOP then return { "STOPPEN", "terug naar de film", "FF6060" } end
+    if i == SOUND then return sound_info() end
+    return INFO[games[i]] or { games[i]:upper(), "", "FFFFFF" }
+end
+-- a choice: the sound line switches here, at once; a game or STOPPEN goes to the player
+local function choose(i)
+    if i == SOUND then
+        mp.commandv("change-list", "script-opts", "append", "arcade-sound=" .. (sound_on() and "off" or "on"))
+        A.sound("bonus")
+        return
+    end
+    chosen, chosen_t = i, A.now()
+    A.sound("bonus")
+end
+
 local pick = mp.get_opt("arcade-pick")
 for i, g in ipairs(games) do if g == pick then sel = i end end
 
@@ -67,7 +88,7 @@ function game.reset() chosen = nil end
 
 game.press, game.release = A.menu_buttons(
     function(d) if not chosen then sel = (sel - 1 + d) % STOP + 1 end end,
-    function() if not chosen then chosen, chosen_t = sel, A.now(); A.sound("bonus") end end)
+    function() if not chosen then choose(sel) end end)
 
 -- a controller: up/down move, A (or Start) chooses; Back leaves (arcade.lua's default)
 function game.pad(name, ev)
@@ -75,14 +96,13 @@ function game.pad(name, ev)
     if name == "dpad_up" or name == "left_stick_up" then sel = (sel - 2) % STOP + 1; return true end
     if name == "dpad_down" or name == "left_stick_down" then sel = sel % STOP + 1; return true end
     if name == "action_down" or name == "start" then
-        chosen, chosen_t = sel, A.now()
-        A.sound("bonus")
+        choose(sel)
         return true
     end
 end
 
 local function show_thumb()
-    local g = sel < STOP and games[sel] or nil
+    local g = sel <= #games and games[sel] or nil
     if thumb_shown == g then return end
     thumb_shown = g
     local f = TH and g and (TH.dir .. "/" .. g .. ".bgra")
@@ -108,15 +128,14 @@ end
 function game.draw(out)
     local t = A.now()
     out[#out + 1] = A.text(W / 2, 90, 5, 84, "FFD828", "ARCADE")
-    out[#out + 1] = A.text(W / 2, 150, 5, 30, "A0A0C0", "voor de suppoosten - na een minuut of twee zonder knop terug naar de film")
+    out[#out + 1] = A.text(W / 2, 140, 5, 30, "A0A0C0", "voor de suppoosten - na een minuut of twee zonder knop terug naar de film")
 
     local first = math.max(1, math.min(sel - math.floor(VISIBLE / 2), STOP - VISIBLE + 1))
     local marks = {}
     for i = first, math.min(STOP, first + VISIBLE - 1) do
         local y = TOP + (i - first) * ROW
         local on = i == sel
-        local info = i == STOP and { "STOPPEN", "terug naar de film", "FF6060" }
-                     or INFO[games[i]] or { games[i]:upper(), "", "FFFFFF" }
+        local info = line_info(i)
         if on then
             local flash = chosen and math.floor(t * 12) % 2 == 0
             out[#out + 1] = A.shape(flash and "FFFFFF" or "2A2A50", A.rect(80, y - 4, 1020, ROW - 8))
@@ -125,17 +144,16 @@ function game.draw(out)
         out[#out + 1] = A.text(160, y + 25, 4, on and 48 or 40, on and info[3] or "C8C8D8", info[1])
     end
     -- the chosen game: its miniature (a bitmap overlay, show_thumb) in a frame, its line below
-    local info = sel == STOP and { "STOPPEN", "terug naar de film", "FF6060" }
-                 or INFO[games[sel]] or { games[sel]:upper(), "", "FFFFFF" }
+    local info = line_info(sel)
     out[#out + 1] = A.shape(info[3], A.rect(PX - 6, PY - 6, PW + 12, PH + 12))
     out[#out + 1] = A.shape("101024", A.rect(PX, PY, PW, PH))
-    if sel == STOP or not TH then
+    if sel > #games or not TH then
         out[#out + 1] = A.text(PX + PW / 2, PY + PH / 2, 5, 56, info[3], info[1])
     end
     out[#out + 1] = A.text(PX + PW / 2, PY + PH + 60, 5, 52, info[3], info[1])
     out[#out + 1] = A.text(PX + PW / 2, PY + PH + 120, 5, 32, "E0E0F0", info[2])
     out[#out + 1] = A.shape("FFD828", table.concat(marks))
-    if first > 1 then out[#out + 1] = A.text(590, TOP - 30, 5, 30, "7878A0", "▲") end
+    if first > 1 then out[#out + 1] = A.text(590, TOP - 18, 5, 26, "7878A0", "▲") end
     if first + VISIBLE - 1 < STOP then out[#out + 1] = A.text(590, TOP + VISIBLE * ROW - 10, 5, 30, "7878A0", "▼") end
 
     -- a controller: its own labels (SDL's layout: A at the bottom of the four)

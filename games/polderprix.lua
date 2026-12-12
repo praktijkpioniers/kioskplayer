@@ -220,6 +220,7 @@ local function update(dt)
                 G.place = A.add_score("polderprix", G.score)
                 A.report("result", { game = "polderprix", score = G.score, km = floor(G.metres) / 1000 })
                 A.sound("jam")
+                A.game_over(function() new_game(false) end)
             end
         end
     end

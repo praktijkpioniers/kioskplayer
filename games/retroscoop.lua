@@ -1916,7 +1916,9 @@ local function finish_story()
     local good = 0
     for _, c in ipairs(G.choices) do if c.good then good = good + 1 end end
     A.report("result", { game = "retroscoop", choices = #G.choices, good = good, seen = seen_text(seen()), star = VIEW.name })
+    local played = G.mode == "play"
     start_trailer()
+    if played then A.game_over(start_story) end       -- the end screen over the trailer
 end
 
 local function start_beat(b)

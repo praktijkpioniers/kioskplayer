@@ -86,6 +86,7 @@ local function step()
         if not G.auto then
             G.best = math.max(G.best, G.score)
             A.report("result", { game = "snake", score = G.score, length = #G.body })
+            A.game_over(function() new_game(false) end)
         end
         return
     end

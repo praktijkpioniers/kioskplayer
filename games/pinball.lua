@@ -588,6 +588,7 @@ local function update(dt)
                     G.place = A.add_score(T.name, G.score)
                     G.high = A.scores(T.name)
                     A.report("result", { game = T.name, score = G.score })
+                    A.game_over(function() new_game(false) end)
                 end
             else
                 serve()

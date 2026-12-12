@@ -193,6 +193,7 @@ local function update(dt)
                 if not G.auto then
                     G.best = math.max(G.best, G.score)
                     A.report("result", { game = "invasie", score = G.score, wave = G.wave })
+                    A.game_over(function() new_game(false) end)
                 end
             end
         end
@@ -261,6 +262,7 @@ local function update(dt)
                 if not G.auto then
                     G.best = math.max(G.best, G.score)
                     A.report("result", { game = "invasie", score = G.score, wave = G.wave })
+                    A.game_over(function() new_game(false) end)
                 end
             end
             break
