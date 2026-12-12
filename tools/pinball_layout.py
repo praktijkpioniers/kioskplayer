@@ -340,12 +340,15 @@ def table_verkeer():
     # downwards, for a shot up the right side from the left flipper), up the right, over the top -
     # a little outside the outline on purpose, it's a raised road - down the left and out into the
     # left inlane, onto the left flipper
+    # From the top on it may leave the board (owner, 2026-12-12): along the top, a full bend at the
+    # top-left corner outside the outline, down outside the left edge, and a swoop back into the
+    # inlane at the end (the ball comes off fast).
     sketch = [[551, 395], [553, 320], [550, 279], [538, 241], [525, 201], [512, 159], [487, 121], [454, 88],
-              [417, 53], [372, 24], [320, 16], [266, 15], [214, 29], [169, 59], [126, 89], [94, 130], [75, 179],
-              [60, 225], [51, 272], [51, 320], [57, 380], [56, 460], [54, 540], [49, 620], [47, 700]]
+              [417, 53], [372, 24], [320, 16], [240, 13], [160, 14], [90, 22], [35, 46], [0, 92], [-18, 160],
+              [-24, 260], [-24, 400], [-20, 500], [-8, 580], [14, 638], [36, 678], [50, 706]]
     els += [{"id": "busbaan", "type": "ramp", "entry": [518, 395, 580, 395], "min_v": 700, "raised": True,
              "path": smooth(relax(sketch), 2),
-             "exit_v": [0, 250]}]
+             "exit_v": [70, 560]}]
     # y0..y1: the stretch of road you see, between the sign gantry and the viaduct
     road = {"x0": 20, "x1": 580, "y0": 196, "y1": 728, "dirs": [1, 1, -1, -1, -1], "shoulder": 0.5}
     return {"name": "flipper_verkeer", "slope": 6.5, "drag": 0.06, "base": base(), "elements": els, "road": road,
