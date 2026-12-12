@@ -319,6 +319,12 @@ function game.release(side, held)
     G.c = G.c + (side == "left" and -1 or 1)
 end
 
+-- a keyboard (desktop, demo): down = play the move shown, up = the options / choose in them
+game.keys = {
+    DOWN = function() if G.options then option(opt_sel) elseif not G.anim then play((shown())) end end,
+    UP = function() if G.options then G.options = false elseif G.phase == "choose" and not G.anim then G.options, opt_sel = true, 1 end end,
+}
+
 function game.reset()
     S = load()
     G = { board = parse_fen(START), phase = "start" }
