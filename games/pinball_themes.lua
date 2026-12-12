@@ -148,12 +148,16 @@ do
         c.state, c.t = "crash", now()
         c.vx, c.vy, c.w = c.vx + jx, c.vy + jy, c.w + w
     end
+    local recover, straighten
+    local function on_road(c) return c.x > RD.x0 + 10 and c.x < RD.x1 - 10 and c.y > RD.y0 and c.y < RD.y1 end
     local function slide(G, P, c, dt)
         local sp = sqrt(c.vx * c.vx + c.vy * c.vy)
         local ns = max(0, sp - (c.truck and 330 or 250) * dt)
         if sp > 0 then c.vx, c.vy = c.vx * ns / sp, c.vy * ns / sp end
         c.w = c.w * math.exp(-1.5 * dt)
         c.x, c.y, c.a = c.x + c.vx * dt, c.y + c.vy * dt, c.a + c.w * dt
+        -- still on the road once it has slowed down: a twist and it drives on (no waiting)
+        if ns < 110 and now() - c.t > 0.3 and on_road(c) then recover(G, c, now(), true) return end
         if (ns < 8 and abs(c.w) < 0.4) or now() - c.t > 2.5 then c.state, c.t = "wreck", now() return end
         if ns > 70 then
             for _, o in ipairs(G.cars) do
@@ -171,10 +175,8 @@ do
 
     -- a car that came to rest: still on the road, it straightens out into the nearest lane and
     -- drives on (no jam behind it); off the road it is towed away
-    local recover, straighten
-    local function on_road(c) return c.x > RD.x0 + 10 and c.x < RD.x1 - 10 and c.y > RD.y0 and c.y < RD.y1 end
-    recover = function(G, c, t)
-        if t - c.t < 0.5 then return end
+    recover = function(G, c, t, now_)
+        if not now_ and t - c.t < 0.3 then return end
         if not on_road(c) then c.state, c.t = "tow", t return end
         local best, bd = 1, 1e9
         for i, l in ipairs(LANES) do
@@ -185,11 +187,13 @@ do
         local da = (a1 - c.a + pi) % (2 * pi) - pi                     -- the short way round
         c.state, c.t, c.lane, c.dir = "back", t, best, l.dir
         c.from_x, c.from_a, c.to_a = c.x, c.a, c.a + da
-        c.v, c.brake, c.vx, c.vy, c.w = 0, true, 0, 0, 0
+        c.v, c.brake, c.vx, c.vy, c.w = c.v0 * 0.25, false, 0, 0, 0
     end
-    local BACK_S = 0.7
-    straighten = function(c, t)
+    local BACK_S = 0.4
+    straighten = function(c, t, dt)
         local k = min(1, (t - c.t) / BACK_S)
+        c.v = min(c.v0 * 0.6, c.v + c.v0 * dt * 1.5)                 -- it drives off while it twists
+        c.y = c.y + c.dir * c.v * dt
         local e = k * k * (3 - 2 * k)
         c.x = c.from_x + (LANES[c.lane].x - c.from_x) * e
         c.a = c.from_a + (c.to_a - c.from_a) * e
@@ -561,7 +565,7 @@ do
             if c.state == "drive" then drive(G, c, dt)
             elseif c.state == "crash" then slide(G, P, c, dt)
             elseif c.state == "wreck" then recover(G, c, t)
-            elseif c.state == "back" then straighten(c, t) end
+            elseif c.state == "back" then straighten(c, t, dt) end
         end
         red_drive(G, P, dt)
         truck_drive(G, P, dt)
