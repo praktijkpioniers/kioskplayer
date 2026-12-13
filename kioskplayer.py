@@ -619,7 +619,7 @@ class MpvRenderer:
         self.mpv_bin = str(cfg.get("mpv_binary", "mpv"))
         self.hwdec = str(cfg.get("mpv_hwdec", "no"))
         self.profile = str(cfg.get("mpv_profile", "fast") or "")
-        self.gamepad = bool(cfg.get("gamepad", True))
+        self.gamepad = bool(cfg.get("gamepad", True)) and self._mpv_has_option("input-gamepad")
 
         self.proc: Optional[subprocess.Popen] = None
         self.ipc = MpvIpc(self.ipc_path)
@@ -627,6 +627,19 @@ class MpvRenderer:
         self._idle_path: Optional[Path] = None
         self._showing_idle: bool = False
 
+
+    def _mpv_has_option(self, name: str) -> bool:
+        """Does this mpv know --<name>? An mpv built without SDL2 (Ubuntu 26.04's 0.41) has no
+        --input-gamepad, and an unknown option makes it refuse to start at all."""
+        try:
+            out = subprocess.run([self.mpv_bin, "--list-options"], capture_output=True, text=True, timeout=10).stdout
+        except Exception as e:
+            log(f"mpv --list-options failed: {e!r}")
+            return False
+        if f"--{name} " not in out and not out.rstrip().endswith(f"--{name}"):
+            log(f"mpv has no --{name}: not used")
+            return False
+        return True
     def start(self) -> None:
         try:
             LOG_PATH.write_text("", encoding="utf-8")
