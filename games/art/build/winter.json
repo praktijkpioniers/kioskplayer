@@ -1,0 +1,10 @@
+{
+ "backdrop": "winter.png",
+ "sprites": {},
+ "baked": {
+  "sneeuwbal1": true,
+  "sneeuwbal2": true,
+  "sneeuwbal3": true,
+  "sneeuwpop": true
+ }
+}

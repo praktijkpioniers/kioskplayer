@@ -1,0 +1,16 @@
+{
+ "backdrop": "kerstdief.png",
+ "sprites": {
+  "kerstdief_thief": {
+   "file": "kerstdief_thief.bgra",
+   "w": 50,
+   "h": 73
+  }
+ },
+ "baked": {
+  "huis1": true,
+  "huis2": true,
+  "lantaarn": true,
+  "zak": true
+ }
+}

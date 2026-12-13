@@ -1,0 +1,12 @@
+{
+ "backdrop": "kerst.png",
+ "sprites": {},
+ "baked": {
+  "bal1": true,
+  "bal2": true,
+  "bal3": true,
+  "schoorsteen": true,
+  "boom": true,
+  "slee": true
+ }
+}
