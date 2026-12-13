@@ -47,29 +47,38 @@ a = app({"admin_tags": TAGS, "rfid_tags": {"0000000101": "de"}, "themes_enabled"
          "tag_registry_url": "http://127.0.0.1:9/api/tags"})
 reader = {"name": "test reader", "id": "1a86:dd01"}
 
-a._handle_tag("0000000101", dict(reader))
+def scan(x, tag, inf=None):
+    """A read as the player does it: the registry look-up (a thread) comes back through _tag_q."""
+    x._handle_tag(tag, dict(inf or reader))
+    try:
+        t, i = x._tag_q.get(timeout=5)
+        x._handle_tag(t, i)
+    except queue.Empty:
+        pass
+
+scan(a, "0000000101")
 check("toggle: off", a.cfg["themes_enabled"], False)
 check("saved in config.json", json.loads(kp.CONFIG_PATH.read_text())["themes_enabled"], False)
 check("engine reconfigured", configured[-1], False)
 check("shared with the room", shared[-1], ("themes", False, "admin-tag"))
 check("said on screen", shown[-1], "Seizoensthema: uit")
 check("an admin tag wins over a language", a.chosen, [])
-a._handle_tag("101", dict(reader))                  # leading zeros don't matter
+scan(a, "101")                  # leading zeros don't matter
 check("toggle again: on", (a.cfg["themes_enabled"], shown[-1]), (True, "Seizoensthema: aan"))
-a._handle_tag("0000000102", dict(reader))           # config key without zeros
+scan(a, "0000000102")           # config key without zeros
 check("off tag", a.cfg["themes_enabled"], False)
-a._handle_tag("0000000102", dict(reader))
+scan(a, "0000000102")
 check("off tag twice: stays off", a.cfg["themes_enabled"], False)
-a._handle_tag("0000000103", dict(reader))
+scan(a, "0000000103")
 check("on tag (case-insensitive action)", a.cfg["themes_enabled"], True)
 a.cfg["themes_force"] = "sinterklaas"
-a._handle_tag("0000000102", dict(reader))
+scan(a, "0000000102")
 check("off clears a forced preview", (a.cfg["themes_enabled"], a.cfg["themes_force"]), (False, ""))
 n = len(shown)
-a._handle_tag("0000000104", dict(reader))
+scan(a, "0000000104")
 check("unknown action: nothing changes", (a.cfg["themes_enabled"], len(shown)), (False, n))
 check("unknown action logged", any("unknown action" in l for l in logs), True)
-a._handle_tag("12523582", dict(reader))             # Wiegand-26 typing of 0008215582: not an admin tag
+scan(a, "12523582")             # Wiegand-26 typing of 0008215582: not an admin tag
 check("hex/wiegand readers map to the same id", a._load_admin_tags({"admin_tags": {"0008215582": "themes:on"}}),
       {"0008215582": "themes:on"})
 seen = json.loads((tmp / "rfid_seen.json").read_text())
@@ -81,6 +90,20 @@ b._handle_tag("0000000200", dict(reader, _registry={"lang": "", "fallback": "", 
 check("registry action", b.cfg["themes_enabled"], False)
 b._handle_tag("0000000201", dict(reader, _registry={"lang": "en", "fallback": ""}))
 check("registry language still works", b.chosen, ["en"])
+
+# track first: its answer beats this player's own config; local only for a 404 or no answer
+r = app({"admin_tags": {"0000000210": "themes:toggle"}, "rfid_tags": {"0000000211": "de"},
+         "themes_enabled": True, "tag_registry_url": "http://127.0.0.1:9/api/tags"})
+r._handle_tag("0000000210", dict(reader))
+check("a tag first goes to the registry", (r.cfg["themes_enabled"], r._tag_q.get(timeout=5)[0]), (True, "0000000210"))
+r._handle_tag("0000000210", dict(reader, _registry={"lang": "en", "fallback": "", "status": "ok"}))
+check("registry language beats a local admin tag", (r.cfg["themes_enabled"], r.chosen), (True, ["en"]))
+r._handle_tag("0000000211", dict(reader, _registry={"lang": "", "fallback": "", "action": "themes:off", "status": "ok"}))
+check("registry action beats a local language", (r.cfg["themes_enabled"], r.chosen), (False, ["en"]))
+r._handle_tag("0000000210", dict(reader, _registry={"lang": "", "fallback": "", "status": "unknown"}))
+check("registry 404: the local admin tag", r.cfg["themes_enabled"], True)
+r._handle_tag("0000000211", dict(reader, _registry={"lang": "", "fallback": "", "status": "error"}))
+check("track unreachable: the local language", r.chosen, ["en", "de"])
 
 # a screen on its own (fons-xi): no room
 c = app({"admin_tags": {"0000000101": "themes:toggle"}, "themes_enabled": True, "themes_scope": "screen"})
@@ -201,10 +224,11 @@ g = screen({"admin_tags": {"0000000302": "power:off"}}, hw=False)
 g._handle_tag("0000000302", dict(reader))
 check("blank_mode without hardware: black", g.calls, ["sleep", "black"])
 
-# the registry may not switch a screen off (EM tags clone): only a player's own admin_tags may
+# staff tags are system-wide (René 2026-12-13): the registry may do any action, power too
 h = screen({})
 h._handle_tag("0000000400", dict(reader, _registry={"lang": "", "fallback": "", "action": "power:off"}))
-check("registry power: refused", (h.power_on, h.calls), (True, []))
+check("registry power: done", h.power_on, False)
+h._handle_tag("0000000400", dict(reader, _registry={"lang": "", "fallback": "", "action": "power:on"}))
 h._handle_tag("0000000401", dict(reader, _registry={"lang": "", "fallback": "", "action": "arcade:on"}))
 check("registry arcade: fine", h.state, "GAME")
 
@@ -275,6 +299,46 @@ check("a bad choice is refused", m._admin_pending, None)
 m.state, m._admin_pending = "IDLE", None
 m._admin_set(json.dumps({"tag": "0000000600", "lang": "nl"}))
 check("no admin screen: nothing pends", m._admin_pending, None)
+
+# tags as buttons, for players without buttons: red = play, green = subtitle, ok = both
+class Q:
+    def __init__(self): self.q = queue.Queue()
+def presses(x):
+    import time; time.sleep(0.3)                     # the ups come from a timer
+    out = []
+    for name, io in (("red", x.io), ("green", x.sub_io)):
+        while not io.q.empty():
+            out.append((name, io.q.get().kind))
+    return out
+for verb, want in (("red", [("red", "down"), ("red", "up")]), ("green", [("green", "down"), ("green", "up")]),
+                   ("ok", [("red", "down"), ("red", "up"), ("green", "down"), ("green", "up")])):
+    check(f"'{verb}' is a staff action", kp.App.admin_action(verb), f"button:{verb}")
+    x = app({"admin_tags": {"0000000700": f"button:{verb}"}})
+    x.io, x.sub_io = Q(), Q()
+    x._handle_tag("0000000700", dict(reader))
+    check(f"button:{verb} tag: a short press", presses(x), want)
+x = app({"admin_tags": {"0000000700": "button:ok"}})
+x.io, x.sub_io = Q(), Q()
+x._handle_tag("0000000700", dict(reader))
+check("OK: both downs before any up (the loop drains red first)",
+      [io.q.get_nowait().kind for io in (x.io, x.sub_io) for _ in range(io.q.qsize())], ["down", "down"])
+presses(x)
+check("button:confirm = ok", kp.App.admin_action("button:confirm"), "button:ok")
+check("button:blue: not an action", kp.App.admin_action("button:blue"), "")
+x = app({})
+x.io, x.sub_io = Q(), Q()
+x._handle_tag("0000000701", dict(reader, _registry={"lang": "", "fallback": "", "action": "button:red", "status": "ok"}))
+check("a button tag from the registry", presses(x), [("red", "down"), ("red", "up")])
+m.state, m.games.name = "GAME", "admin"
+m.io, m.sub_io = Q(), Q()
+m.admin_tags["0000000702"] = "button:ok"
+n = len(cards())
+m._handle_tag("0000000702", dict(reader))
+check("on the admin screen: OK chooses, no card", (presses(m), len(cards())),
+      ([("red", "down"), ("red", "up"), ("green", "down"), ("green", "up")], n))
+check("the admin screen offers the buttons to couple", [a for a, _ in m.ADMIN_SCREEN_ACTIONS if a.startswith("button:")],
+      ["button:red", "button:green", "button:ok"])
+m.state, m._admin_pending = "IDLE", None
 
 # the admin screen's settings: volume and video wait for a staff tag too; themes etc. at once
 def infos(): return [json.loads(a[2]) for a in sent if a[:2] == ("script-message", "admin-info")]

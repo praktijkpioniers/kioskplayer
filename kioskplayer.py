@@ -225,8 +225,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "games_keys": {"subtitle": "LEFT", "play": "RIGHT"},
     # USB/Bluetooth game controllers in the arcade (mpv --input-gamepad); the player itself ignores them
     "gamepad": True,
-    # the museum's tag registry (track, see the langphone design): a tag not in rfid_tags is looked
-    # up as GET <url>/<10-digit tag> -> {"lang": .., "fallback": ..} (404 = unknown). "" = off.
+    # the museum's tag registry (track, see the langphone design): every tag is looked up first as
+    # GET <url>/<10-digit tag> -> {"lang": .., "fallback": ..} or {"action": ..} (404 = unknown);
+    # rfid_tags/admin_tags are used only for a 404 or when track can't be reached. "" = off.
     # The visitor paired the wristband at the language phone; fallback is played when this video
     # lacks lang.
     "tag_registry_url": "",
@@ -1362,10 +1363,12 @@ class App:
     ADMIN_AREAS = ("themes", "arcade", "power", "admin")
     ADMIN_VERBS = ("on", "off", "toggle")
     ADMIN_ALIASES = {"games": "arcade:toggle", "arcade": "arcade:toggle", "power": "power:toggle",
-                     "themes": "themes:toggle", "admin": "admin:toggle"}
-    # what a tag only the registry knows may do: EM 125 kHz tags clone trivially, so switching a
-    # screen off stays with tags in this player's own admin_tags
-    REGISTRY_SAFE = ("themes", "arcade", "game")
+                     "themes": "themes:toggle", "admin": "admin:toggle",
+                     "red": "button:red", "green": "button:green", "ok": "button:ok",
+                     "button:enter": "button:ok", "button:confirm": "button:ok"}
+    # a tag as a button, for players without buttons (René 2026-12-13): a press of the red, the
+    # green or both (OK: a menu's choose), as if the button was pressed and let go
+    BUTTON_VERBS = ("red", "green", "ok")
 
     @classmethod
     def admin_action(cls, action: object) -> str:
@@ -1373,7 +1376,8 @@ class App:
         a = str(action or "").strip().lower()
         a = cls.ADMIN_ALIASES.get(a, a)
         area, _, verb = a.partition(":")
-        if (area in cls.ADMIN_AREAS and verb in cls.ADMIN_VERBS) or (area == "game" and re.fullmatch(r"[a-z0-9_]+", verb)):
+        if ((area in cls.ADMIN_AREAS and verb in cls.ADMIN_VERBS) or (area == "button" and verb in cls.BUTTON_VERBS)
+                or (area == "game" and re.fullmatch(r"[a-z0-9_]+", verb))):
             return a
         return ""
 
@@ -1395,6 +1399,8 @@ class App:
         elif not getattr(self, "power_on", True):
             log(f"ADMIN {src}: {a} ignored, the screen is off")
             return False
+        elif area == "button":
+            self._press_button(verb, src)
         elif area == "arcade":
             on = self.state != "GAME" if verb == "toggle" else verb == "on"
             log(f"ADMIN {src}: {a} -> arcade {'on' if on else 'off'}")
@@ -1492,7 +1498,8 @@ class App:
     # can be coupled here, in config.json: a language, a staff function, or nothing ──
     ADMIN_SCREEN_LANGS = ("nl", "en", "de", "fr")
     ADMIN_SCREEN_ACTIONS = (("themes:toggle", "Seizoensthema aan/uit"), ("arcade:toggle", "Arcade"),
-                            ("power:toggle", "Scherm aan/uit"), ("admin:toggle", "Beheerscherm"))
+                            ("power:toggle", "Scherm aan/uit"), ("admin:toggle", "Beheerscherm"),
+                            ("button:red", "Knop rood"), ("button:green", "Knop groen"), ("button:ok", "Knop OK"))
 
     def _local_coupling(self, tag: str) -> tuple[str, str]:
         """(language, staff action) this screen's config.json gives the tag, either may be ""."""
@@ -1524,17 +1531,17 @@ class App:
             self._admin_pending = None                     # another tag: the choice for the last one is off
             log("ADMIN-SCREEN another tag: the pending choice dropped")
         shown = self.__dict__.setdefault("_admin_shown", {})
-        again = reg is None and time.time() - shown.get(key, -1e9) < 30
-        shown[key] = time.time()
+        again = time.time() - shown.get(key, -1e9) < 30    # a tag lying on the reader re-fires every
+        shown[key] = time.time()                           # ~3.5 s: no new note or "last seen"
+        if not again:
+            self._admin_seen_txt = getattr(self, "_admin_seen_txt", {})
+            self._admin_seen_txt[key] = self._last_seen(tag)
+            self._note_tag(tag, info, "beheerscherm")
         if reg is not None:
             cache[key] = (time.time(), reg)
-        elif again:                                        # a tag lying on the reader re-fires every
+        elif again:
             reg = cache.get(key, (0, {"status": "busy" if self.cfg.get("tag_registry_url") else "off"}))[1]
-        if reg is None:                                    # ~3.5 s: no new note, look-up or "last seen"
-            seen = self._last_seen(tag)
-            self._admin_seen_txt = getattr(self, "_admin_seen_txt", {})
-            self._admin_seen_txt[key] = seen
-            self._note_tag(tag, info, "beheerscherm")
+        if reg is None:
             if self.cfg.get("tag_registry_url") and self.registry_id(tag):
                 threading.Thread(target=self._registry_lookup, args=(tag, info), daemon=True).start()
                 reg = {"status": "busy"}
@@ -1882,10 +1889,30 @@ class App:
         reg = info.pop("_registry", None)
         if reg is None:                                  # (a registry answer is the same read again)
             self._last_gap = self._tag_timing(tag, info)
-        action = getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
-        if self.state == "GAME" and self.games.name == ADMIN:
-            if not self.admin_action(action).startswith("admin:"):
+        # track's registry first, this player's own admin_tags/rfid_tags only when the registry doesn't
+        # know the tag or can't be reached (René 2026-12-13: staff tags are system-wide, any action)
+        in_admin = self.state == "GAME" and self.games.name == ADMIN
+        if reg is None and self.cfg.get("tag_registry_url") and self.registry_id(tag):
+            hit = self.__dict__.get("_admin_reg", {}).get(self.registry_id(tag))
+            if in_admin and hit and time.time() - hit[0] < 30:
+                reg = hit[1]                               # a tag lying on the reader: asked already
+            else:
+                threading.Thread(target=self._registry_lookup, args=(tag, info), daemon=True).start()
+                return
+        known = reg is not None and reg.get("status", "ok") == "ok" and bool(reg.get("action") or reg.get("lang"))
+        if known:
+            action = reg.get("action") or ""
+        else:
+            action = getattr(self, "admin_tags", {}).get(self.registry_id(tag) or self.tag_key(tag))
+        if in_admin:
+            area = self.admin_action(action).partition(":")[0]
+            if area not in ("admin", "button"):
                 self._admin_screen_tag(tag, info, reg)     # the screen's subject, not a command
+                return
+            if area == "button":                           # red / green / OK: the screen's buttons
+                if not self._admin_bounced(tag, info):
+                    self._note_tag(tag, info, f"admin {action}")
+                    self._admin_action(action, tag)
                 return
             # a staff tag of this player's own: approves what is pending, else closes the screen.
             # A fresh read only (not the same tag still lying on the reader)
@@ -1895,13 +1922,6 @@ class App:
             if not self._admin_approve(tag):
                 self._admin_action(action, tag)
             return
-        if not action and (reg or {}).get("action"):
-            action = reg["action"]
-            area = self.admin_action(action).partition(":")[0]
-            if area and area not in self.REGISTRY_SAFE:
-                log(f"ADMIN {tag}: {action} from the registry refused (only in admin_tags)")
-                self._note_tag(tag, info, f"admin {action} refused")
-                return
         if action:
             if self._admin_bounced(tag, info):
                 return
@@ -1914,12 +1934,10 @@ class App:
             return
         if self.state == "GAME":
             self.leave_game("none")           # a visitor's tag: the screen is theirs again
-        lang = self.rfid_tags.get(self.tag_key(tag))
-        if reg is not None:
-            lang = self._pick_lang(reg["lang"], reg["fallback"]) or None
-        elif lang is None and self.cfg.get("tag_registry_url") and self.registry_id(tag):
-            threading.Thread(target=self._registry_lookup, args=(tag, info), daemon=True).start()
-            return
+        if known:
+            lang = self._pick_lang(reg["lang"], reg.get("fallback", "")) or None
+        else:
+            lang = self.rfid_tags.get(self.tag_key(tag))
         rid = self.registry_id(tag)
         log(f"TAG {tag} from '{info.get('name')}' -> {lang or 'not coupled'}"
             + (f" (registry {rid}: {reg})" if reg is not None else ""))
@@ -2032,6 +2050,19 @@ class App:
                 else:
                     out[code] = button
         return out
+
+    def _press_button(self, verb: str, src: str = "") -> None:
+        """A tag as a button: red = the play button, green = the subtitle one, ok = both together.
+        Down now, up 0.12 s later from a timer: the main loop empties the red queue before the
+        green one, so both ups queued at once would make OK a red press and then a green one."""
+        ios = {"red": [self.io], "green": [self.sub_io], "ok": [self.io, self.sub_io]}.get(verb, [])
+        log(f"ADMIN {src}: button {verb}")
+        for io in ios:
+            io.q.put(BtnEvent("down", time.time()))
+        def up() -> None:
+            for io in ios:
+                io.q.put(BtnEvent("up", time.time()))
+        threading.Timer(0.12, up).start()
 
     def _on_button_key(self, code: int, down: bool) -> None:
         """A keyboard key standing in for a button: the same events as the GPIO pin's. "both" =

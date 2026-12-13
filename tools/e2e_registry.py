@@ -74,7 +74,7 @@ def expect(what, got, want):
 idx = kp.mlang.track_index(S / name)
 scan("0007489091"); expect("phone-paired tag -> German", (app._lang_choice, audio()[1]), ("de", idx["de"][0]))
 scan("0008215582"); expect("Icelandic, video lacks it -> second language Danish", (app._lang_choice, audio()[1]), ("da", idx["da"][0]))
-scan("0001112223"); expect("local rfid_tags wins (no lookup)", (app._lang_choice, audio()[1]), ("ru", idx["ru"][0]))
+scan("0001112223"); expect("track doesn't know it (404): local rfid_tags", (app._lang_choice, audio()[1]), ("ru", idx["ru"][0]))
 scan("0000000999"); expect("unknown tag: nothing changes", app._lang_choice, "ru")
 expect("unknown tag logged", any("0000000999" in l and "not coupled" in l for l in logs), True)
 app.cfg["tag_registry_url"] = "http://127.0.0.1:1/api/tags"      # registry down

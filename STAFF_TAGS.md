@@ -6,16 +6,25 @@ wristbands). René, 2026-12-03, after the demo.
 
 ## Where a tag's action comes from
 
-1. **The player's own config** (`config.json`, `admin_tags`): checked first and without the network,
-   so it works when track or the Wi-Fi is down:
+**Track first** (René 2026-12-13: staff tags are system-wide, and harmless enough: they change the
+video and some settings, never reach the system).
+
+1. **The tag registry** (track, `GET /api/tags/<id>`): every tag is looked up there first. A staff tag
+   crafted at the language phone's staff menu comes back as `{"tag": .., "action": "themes:toggle",
+   "fixed": true}`, a visitor's as `{"lang": ..}`. Every player then knows it with no config change,
+   and the registry may give **any** action (no allow-list since 2026-12-13). (The player reads
+   `action`; track's side and the phone's staff menu are to do.)
+2. **The player's own config** (`config.json`, `admin_tags` / `rfid_tags`): used when track answers
+   404 (doesn't know the tag) or can't be reached (`tag_registry_timeout_s`, 2 s), so a screen keeps
+   working when track or the Wi-Fi is down:
 
        "admin_tags": {"0004123456": "themes:toggle", "0004123457": "themes:off", "0004123458": "themes:on"}
 
    Ids are compared the way the registry stores them (an EM4100's lower 32 bits as 10 digits; leading
    zeros, Wiegand-26 and hex readers all map to it).
-2. **The tag registry** (track, `GET /api/tags/<id>`): a staff tag crafted at the language phone's staff
-   menu comes back as `{"tag": .., "action": "themes:toggle", "fixed": true}`. Every player then knows it
-   with no config change. (The player reads `action`; track's side and the phone's staff menu are to do.)
+
+The look-up runs in a thread, so the main loop never waits; a tag acts when track answers, or after
+the time-out with the local coupling. Without `tag_registry_url` only the local config counts.
 
 An admin tag wins over a language, isn't sent round as an `rfid/scan` with a language, and is noted
 on the web page's tag list as `admin <action>`.
@@ -27,8 +36,9 @@ on the web page's tag list as `admin <action>`.
 | `themes:on` / `off` / `toggle` | seasonal theming (off also ends a forced preview, `themes_force`); shared with the room |
 | `arcade:on` / `off` / `toggle` | the arcade menu (`games` = `arcade:toggle`): left / right scroll, both buttons together = start |
 | `game:<name>` | that game alone, at once (any game in `games/catalog.json` with a file, also ones not in the arcade menu, e.g. a later puzzle); the same tag again: stop. No menu around it: its end screen says STOPPEN, and Back / both buttons held 3 s stop it too |
-| `admin:toggle` | the admin screen (below); only from the player's own `admin_tags` |
-| `power:on` / `off` / `toggle` | the screen off: video and arcade stopped, blanked (in hardware when `blank_mode` can), buttons and visitors' tags ignored, kept in config.json (`power_on`) over a restart. **Only from the player's own `admin_tags`** (see below) |
+| `admin:toggle` | the admin screen (below) |
+| `power:on` / `off` / `toggle` | the screen off: video and arcade stopped, blanked (in hardware when `blank_mode` can), buttons and visitors' tags ignored, kept in config.json (`power_on`) over a restart |
+| `button:red` / `green` / `ok` | a tag as a button, for players without buttons (2026-12-13): a short press of the red (play) button, the green (subtitle) one, or both together (`ok`, also `button:enter` / `button:confirm`: a menu's choose). Works everywhere a button does: the film, the arcade, the admin screen. Short presses only: a tag lying on the reader acts once, so "hold" (both held 3 s) needs the real buttons or the staff tag |
 
 Theming is saved in config.json and, with `themes_scope: room`, shared with the room the way the web
 page's theme settings are: one scan switches every screen in the room. The screen says
@@ -53,17 +63,17 @@ same: LEFT / a, RIGHT / l, DOWN / b.
 
 ## The admin screen (`admin:toggle`)
 
-Only a tag in the player's own `admin_tags` with `admin:toggle` opens it (the registry can't:
-`admin` is not in `REGISTRY_SAFE`). Drawn by mpv (`games/admin.lua`); the player feeds it.
+A staff tag with `admin:toggle` opens it (the registry's or this player's own). Drawn by mpv
+(`games/admin.lua`); the player feeds it. With only a tag reader: the admin tag opens it, the
+`button:red` / `green` tags scroll, `button:ok` chooses, the admin tag again approves.
 
 - Hold any tag to the reader: its card shows the id, what this screen couples it to (a language
-  or a staff function; this screen goes before the registry), what the registry says (looked up,
+  or a staff function; for what the tag *does*, the registry goes first), what the registry says (looked up,
   "niet bekend", "niet bereikbaar"), and when it was last seen. A visitor's tag here only shows.
 - Couple it: a language (nl, en, de, fr and the languages this screen has), a staff function
   (themes, arcade, power, admin, or "Eén spel ..." = one game: `game:<name>`, the list from
   `games/catalog.json`, every kind, those this player has), or nothing. A language and a function exclude each other.
-- **The rule: every change waits for the OK, a staff tag shown again** (`admin:*` in this
-  player's own `admin_tags`; a fresh read, not the same tag still lying on the reader; within
+- **The rule: every change waits for the OK, a staff tag shown again** (`admin:*`; a fresh read, not the same tag still lying on the reader; within
   60 s). A screen left open only shows things. Reading another tag drops the choice.
   The player's own settings go through the same pending -> approve -> apply: the volume (new
   setting `volume`, 0-100) and which video plays. Themes on/off, the arcade and screen off are
@@ -77,8 +87,8 @@ Only a tag in the player's own `admin_tags` with `admin:toggle` opens it (the re
   `games_timeout_s` (90) without a button or a tag, with a staff tag when nothing is pending,
   Sluiten, or both buttons held 3 s.
 - Changes are saved in config.json only (`rfid_tags` / `admin_tags`); writing to the registry
-  waits for track's write side (above). An `admin:*` tag itself can't be inspected there (it is the
-  OK key); edit those on the web page.
+  waits for track's write side (above). An `admin:*` or `button:*` tag itself can't be inspected there (it
+  is the OK key / a button); edit those on the web page.
 
 ## One entry for all sources (and later Home Assistant)
 
@@ -97,8 +107,7 @@ A tag, the web page and anything else go through the same `App.do_action()`:
 
 `bug:report` (tell the admins which screen was tagged: through track now, HA later), reboot,
 subtitles on/off/default, start/stop behaviour (`rfid_mode`), the default language, a theme
-preview (`themes_force`) for a day. A new action: `App.ADMIN_AREAS` (and `REGISTRY_SAFE` if a
-registry tag may do it), a branch in `App.do_action`, `ACTION_RE` in webcontrol.py, a test in
+preview (`themes_force`) for a day. A new action: `App.ADMIN_AREAS`, a branch in `App.do_action`, `ACTION_RE` in webcontrol.py, a test in
 `tools/test_admin_tags.py`.
 
 ## Agreed with museumphone (2026-12-03), parked until René picks it up again
@@ -112,6 +121,8 @@ registry tag may do it), a branch in `App.do_action`, `ACTION_RE` in webcontrol.
   (within 5 %, 0.3-5 s) from ANY tag teach the player that reader's interval (`rfid_state_dir/reader_timing.json`),
   after which reads within 1.5x of it are the tag still lying there: it acts once, never flips back. Below that,
   tagreader drops the same tag within 1.5 s (readers that stream a tag continuously).
-- Built 2026-12-10: the player refuses a registry action outside `REGISTRY_SAFE` (themes, arcade, game).
+- Built 2026-12-10: the player refused a registry action outside `REGISTRY_SAFE` (themes, arcade, game).
+  **Dropped 2026-12-13 (René):** staff tags are system-wide; cloning one needs the actual tag (or a guess), and
+  they can't reach the system. The registry now goes first and may give any action.
 - Phone: staff menu key -> 2-digit action code (table in the phone's config) -> scan the tag; a staff tag scanned
   at the phone only says "staff tag". Local copy in fixed.json.
