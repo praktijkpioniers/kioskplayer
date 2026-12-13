@@ -20,7 +20,6 @@ Responsibilities:
 from __future__ import annotations
 
 import base64
-import cgi
 import hashlib
 import html
 import json
@@ -859,6 +858,11 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(400, render_files_page(cfg, "Upload failed: expected multipart/form-data"))
                     return
 
+                try:
+                    import cgi                      # gone from Python 3.13 on (Ubuntu 26.04 has 3.14)
+                except ImportError:
+                    self._send(501, render_files_page(cfg, "Upload not available on this Python (no cgi module); copy files with scp"))
+                    return
                 form = cgi.FieldStorage(
                     fp=self.rfile,
                     headers=self.headers,
