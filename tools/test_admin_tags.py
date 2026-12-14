@@ -300,18 +300,18 @@ m.state, m._admin_pending = "IDLE", None
 m._admin_set(json.dumps({"tag": "0000000600", "lang": "nl"}))
 check("no admin screen: nothing pends", m._admin_pending, None)
 
-# tags as buttons, for players without buttons: red = play, green = subtitle, ok = both
+# tags as buttons, for players without buttons: green = play (left), red = subtitle (right), ok = both
 class Q:
     def __init__(self): self.q = queue.Queue()
 def presses(x):
     import time; time.sleep(0.3)                     # the ups come from a timer
     out = []
-    for name, io in (("red", x.io), ("green", x.sub_io)):
+    for name, io in (("green", x.io), ("red", x.sub_io)):
         while not io.q.empty():
             out.append((name, io.q.get().kind))
     return out
 for verb, want in (("red", [("red", "down"), ("red", "up")]), ("green", [("green", "down"), ("green", "up")]),
-                   ("ok", [("red", "down"), ("red", "up"), ("green", "down"), ("green", "up")])):
+                   ("ok", [("green", "down"), ("green", "up"), ("red", "down"), ("red", "up")])):
     check(f"'{verb}' is a staff action", kp.App.admin_action(verb), f"button:{verb}")
     x = app({"admin_tags": {"0000000700": f"button:{verb}"}})
     x.io, x.sub_io = Q(), Q()
@@ -335,7 +335,7 @@ m.admin_tags["0000000702"] = "button:ok"
 n = len(cards())
 m._handle_tag("0000000702", dict(reader))
 check("on the admin screen: OK chooses, no card", (presses(m), len(cards())),
-      ([("red", "down"), ("red", "up"), ("green", "down"), ("green", "up")], n))
+      ([("green", "down"), ("green", "up"), ("red", "down"), ("red", "up")], n))
 check("the admin screen offers the buttons to couple", [a for a, _ in m.ADMIN_SCREEN_ACTIONS if a.startswith("button:")],
       ["button:red", "button:green", "button:ok"])
 m.state, m._admin_pending = "IDLE", None

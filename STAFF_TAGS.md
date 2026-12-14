@@ -38,7 +38,7 @@ on the web page's tag list as `admin <action>`.
 | `game:<name>` | that game alone, at once (any game in `games/catalog.json` with a file, also ones not in the arcade menu, e.g. a later puzzle); the same tag again: stop. No menu around it: its end screen says STOPPEN, and Back / both buttons held 3 s stop it too |
 | `admin:toggle` | the admin screen (below) |
 | `power:on` / `off` / `toggle` | the screen off: video and arcade stopped, blanked (in hardware when `blank_mode` can), buttons and visitors' tags ignored, kept in config.json (`power_on`) over a restart |
-| `button:red` / `green` / `ok` | a tag as a button, for players without buttons (2026-12-13): a short press of the red (play) button, the green (subtitle) one, or both together (`ok`, also `button:enter` / `button:confirm`: a menu's choose). Works everywhere a button does: the film, the arcade, the admin screen. Short presses only: a tag lying on the reader acts once, so "hold" (both held 3 s) needs the real buttons or the staff tag |
+| `button:red` / `green` / `ok` | a tag as a button, for players without buttons (2026-12-13): a short press of the green (play, left) button, the red (subtitle, right) one, or both together (`ok`, also `button:enter` / `button:confirm`: a menu's choose). Works everywhere a button does: the film, the arcade, the admin screen. Short presses only: a tag lying on the reader acts once, so "hold" (both held 3 s) needs the real buttons or the staff tag |
 
 Theming is saved in config.json and, with `themes_scope: room`, shared with the room the way the web
 page's theme settings are: one scan switches every screen in the room. The screen says
@@ -54,8 +54,9 @@ STOPPEN start the film at once, on from where it was; the time-out goes back to 
 
 ## A keyboard as the buttons (`keyboard_buttons`)
 
-Any keyboard that isn't a tag reader stands in for the two buttons: `KEY_RIGHT` / `KEY_R` = play
-(red), `KEY_LEFT` / `KEY_G` = subtitle (green), and `KEY_DOWN` / `KEY_B` = **both at once** (a
+Any keyboard that isn't a tag reader stands in for the two buttons: `KEY_LEFT` / `KEY_G` = play
+(green, left), `KEY_RIGHT` / `KEY_R` = subtitle (red, right; swapped 2026-12-14 to match the
+museum's buttons), and `KEY_DOWN` / `KEY_B` = **both at once** (a
 menu's choose, chess: held = its options). Over remote desktop (RustDesk) two held keys don't
 arrive together, hence the one key. A config.json from before "both" gets its keys added, unless
 it already uses them. In a desktop mpv window (games run with `--script`) arcade.lua binds the

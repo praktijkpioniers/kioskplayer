@@ -192,10 +192,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # sound volume of the player, 0-100 (mpv's volume; the admin screen can change it)
     "volume": 100,
     # an ordinary keyboard as the two buttons (for testing without GPIO, e.g. a VM): key names
-    # per button; "play" = the RED button (button_pin), "subtitle" = the GREEN one. Read through
+    # per button; "play" = the GREEN button on the left (button_pin), "subtitle" = the RED one on
+    # the right (René 2026-12-14, seen on fons-xi-1; it was the other way round here). Read through
     # the tag reader's keyboard listener (needs rfid_enabled and the 'input' group); a tag reader's
     # own keys never count. {} = off.
-    "keyboard_buttons": {"play": ["KEY_RIGHT", "KEY_R"], "subtitle": ["KEY_LEFT", "KEY_G"],
+    "keyboard_buttons": {"play": ["KEY_LEFT", "KEY_G"], "subtitle": ["KEY_RIGHT", "KEY_R"],
                          "both": ["KEY_DOWN", "KEY_B"]},     # both: the two at once (over remote desktop
                                                              # two held keys don't arrive together)
     # staff tags (their own batch, never museum wristbands): a scan does a config action instead of a
@@ -222,7 +223,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "games_timeout_s": 90.0,
     # power:off by a staff tag (or the control port), kept here so a restart doesn't undo it
     "power_on": True,
-    "games_keys": {"subtitle": "LEFT", "play": "RIGHT"},
+    "games_keys": {"play": "LEFT", "subtitle": "RIGHT"},     # green (play) left, red right
     # USB/Bluetooth game controllers in the arcade (mpv --input-gamepad); the player itself ignores them
     "gamepad": True,
     # the museum's tag registry (track, see the langphone design): every tag is looked up first as
@@ -2065,10 +2066,10 @@ class App:
         return out
 
     def _press_button(self, verb: str, src: str = "") -> None:
-        """A tag as a button: red = the play button, green = the subtitle one, ok = both together.
+        """A tag as a button: green = the play button, red = the subtitle one, ok = both together.
         Down now, up 0.12 s later from a timer: the main loop empties the red queue before the
         green one, so both ups queued at once would make OK a red press and then a green one."""
-        ios = {"red": [self.io], "green": [self.sub_io], "ok": [self.io, self.sub_io]}.get(verb, [])
+        ios = {"green": [self.io], "red": [self.sub_io], "ok": [self.io, self.sub_io]}.get(verb, [])
         log(f"ADMIN {src}: button {verb}")
         for io in ios:
             io.q.put(BtnEvent("down", time.time()))

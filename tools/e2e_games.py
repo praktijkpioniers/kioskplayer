@@ -64,7 +64,7 @@ def started():
 
 def press(side, wait=0.6):
     app.games.button(side, True); time.sleep(0.1); app.games.button(side, False); pump(wait)
-RIGHT, LEFT = "play", "subtitle"                  # games_keys: the play button is RIGHT, subtitle LEFT
+RIGHT, LEFT = "subtitle", "play"                  # games_keys: play (green) is LEFT, subtitle (red) RIGHT
 
 def both(wait=0.6):
     """the two buttons together (menus: choose), let go one after the other"""

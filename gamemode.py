@@ -12,7 +12,7 @@ The player stays in charge; a game only draws and reads the two buttons:
                 game that brakes with both, HOLD_BACK_S)
 
 Config: games_dir ("./games"), games (the menu's games, in order), games_timeout_s (90),
-games_keys ({"subtitle": "LEFT", "play": "RIGHT"}: which button is which).
+games_keys ({"play": "LEFT", "subtitle": "RIGHT"}: which button is which; play = the green one).
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ class GameMode:
         self.games = [str(g) for g in (cfg.get("games") or DEFAULT_GAMES)]
         self.timeout_s = float(cfg.get("games_timeout_s", 90.0))
         keys = cfg.get("games_keys") or {}
-        self.keys = {"subtitle": str(keys.get("subtitle", "LEFT")), "play": str(keys.get("play", "RIGHT"))}
+        self.keys = {"subtitle": str(keys.get("subtitle", "RIGHT")), "play": str(keys.get("play", "LEFT"))}
 
     @property
     def active(self) -> bool:

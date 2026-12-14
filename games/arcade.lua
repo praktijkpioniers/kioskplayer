@@ -71,11 +71,27 @@ end
 
 -- menus with two buttons (menu.lua, admin.lua): left / right scroll, both together = select.
 -- Acting on letting go tells them apart: a press that overlapped the other button is a chord
--- and selects once, when both are up again; any other press scrolls. Returns press, release for
--- the game table. (Both held 3 s still leaves, in gamemode.py.)
+-- and selects once, when both are up again. "Together" is forgiving (René 2026-12-14: it was
+-- finicky): a single press waits CHORD_GRACE after letting go before it scrolls, and the other
+-- button going down in that time makes it a chord too. Returns press, release for the game
+-- table. (Both held 3 s still leaves, in gamemode.py.)
+local CHORD_GRACE = 0.2
 function A.menu_buttons(scroll, select)
-    local chord = false
+    local chord, pending = false, nil          -- pending: { side, timer } of a scroll not done yet
+    local function flush()
+        if pending then
+            local p = pending; pending = nil
+            p.timer:kill()
+            scroll(p.side == "left" and -1 or 1)
+        end
+    end
     local function press(side)
+        if pending and pending.side ~= side then          -- the other one, just after: together
+            pending.timer:kill(); pending = nil
+            chord = true
+            return
+        end
+        flush()                                             -- the same side again: that scroll first
         if A.held.left and A.held.right then chord = true end
     end
     local function release(side, held)
@@ -83,7 +99,11 @@ function A.menu_buttons(scroll, select)
             if not (A.held.left or A.held.right) then chord = false; select() end
             return
         end
-        scroll(side == "left" and -1 or 1)
+        local p = { side = side }
+        p.timer = mp.add_timeout(CHORD_GRACE, function()
+            if pending == p then pending = nil; scroll(side == "left" and -1 or 1) end
+        end)
+        pending = p
     end
     return press, release
 end

@@ -87,7 +87,7 @@ end = time.time() + 5
 while g.app.hello_t is None and time.time() < end:
     g.tick(); time.sleep(0.05)
 check("good says hello", g.app.hello_t is not None, True)
-g.button("play", True); g.button("play", False)
+g.button("subtitle", True); g.button("subtitle", False)   # the right one (red)
 left = run_until_leave(g)
 check("good: done after the right button", (left is not None, g.app_reason), (True, "done"))
 check("good: its results arrived", [(r["side"], r["down"]) for r in g.app.results], [("right", True), ("right", False)])
