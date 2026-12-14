@@ -348,6 +348,9 @@ set_calls = []
 m.renderer.ipc.set_property = lambda k, v: set_calls.append((k, v))
 m._admin_set(json.dumps({"setting": "volume", "value": 60}))
 check("volume: pending, not applied", (infos()[-1]["pending"], m.cfg.get("volume", 100), set_calls), ("Volume 60 %", 100, []))
+# 2026-12-14 on fons-xi-1: a visitor's tag shown while a setting waits ended the player (KeyError 'tag')
+m._handle_tag("0000000777", dict(reader))
+check("a tag while the volume waits: shown, the volume still waits", (cards()[-1]["id"], m._admin_pending is not None), ("0000000777", True))
 clock[0] += 6; kp.time.time = lambda: clock[0]
 m._handle_tag("0000000500", dict(reader))
 check("volume approved: saved and set", (m.cfg["volume"], json.loads(kp.CONFIG_PATH.read_text())["volume"], set_calls[-1], infos()[-1]["saved"]),

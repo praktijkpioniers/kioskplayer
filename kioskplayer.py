@@ -1541,7 +1541,8 @@ class App:
         cache = self.__dict__.setdefault("_admin_reg", {})
         key = self.registry_id(tag) or self.tag_key(tag)
         pend = getattr(self, "_admin_pending", None)
-        if pend and (self.registry_id(pend[1]["tag"]) or self.tag_key(pend[1]["tag"])) != key:
+        ptag = pend[1].get("tag") if pend else None        # (a setting waiting, the volume: no tag)
+        if ptag and (self.registry_id(ptag) or self.tag_key(ptag)) != key:
             self._admin_pending = None                     # another tag: the choice for the last one is off
             log("ADMIN-SCREEN another tag: the pending choice dropped")
         shown = self.__dict__.setdefault("_admin_shown", {})
@@ -3345,23 +3346,21 @@ class App:
                     elif ev.kind == "sub_up":
                         self._handle_subtitle_press(ev.t)
 
-                while True:
-                    try:
-                        self._handle_room_change(*self._room_q.get_nowait())
-                    except queue.Empty:
-                        break
-
-                while True:
-                    try:
-                        self._handle_tag(*self._tag_q.get_nowait())
-                    except queue.Empty:
-                        break
-
-                while True:
-                    try:
-                        self.do_action(self._action_q.get_nowait(), src="control")
-                    except queue.Empty:
-                        break
+                # one bad message, tag or action must not take the screen down (2026-12-14: a tag
+                # on the admin screen ended the player, and nothing restarts it on a desktop box)
+                for q, handle in ((self._room_q, lambda m: self._handle_room_change(*m)),
+                                  (self._tag_q, lambda m: self._handle_tag(*m)),
+                                  (self._action_q, lambda m: self.do_action(m, src="control"))):
+                    while True:
+                        try:
+                            m = q.get_nowait()
+                        except queue.Empty:
+                            break
+                        try:
+                            handle(m)
+                        except Exception:
+                            import traceback
+                            log(f"ERROR handling {m!r}, carrying on:\n{traceback.format_exc()}")
 
 
                 # Only read mpv events when mpv is expected to be responsive
