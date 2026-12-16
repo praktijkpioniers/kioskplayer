@@ -497,7 +497,7 @@ class MpvIpc:
 
 
     def connect(self, timeout_s: float = 5.0) -> None:
-        t0 = time.time()
+        t0 = time.monotonic()
         while True:
             try:
                 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -506,7 +506,7 @@ class MpvIpc:
                 log(f"IPC connected {self.ipc_path}")
                 break
             except Exception:
-                if time.time() - t0 > timeout_s:
+                if time.monotonic() - t0 > timeout_s:
                     raise
                 time.sleep(0.05)
 
@@ -539,12 +539,12 @@ class MpvIpc:
             req = {"command": list(args), "request_id": req_id}
             self._sock.sendall((json.dumps(req) + "\n").encode("utf-8"))
 
-        deadline = time.time() + max(0.05, float(timeout_s))
+        deadline = time.monotonic() + max(0.05, float(timeout_s))
         with self._reply_cv:
             while True:
                 if req_id in self._replies:
                     return self._replies.pop(req_id)
-                now = time.time()
+                now = time.monotonic()
                 if now >= deadline:
                     return {"request_id": req_id, "error": "timeout"}
                 self._reply_cv.wait(timeout=deadline - now)
@@ -719,12 +719,12 @@ class MpvRenderer:
         log(f"Starting mpv: {' '.join(args)}")
         self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-        t0 = time.time()
+        t0 = time.monotonic()     # monotonic: NTP may step the clock at boot (fons-viii 2026-12-16: +48 s = a dead screen)
         while not os.path.exists(self.ipc_path):
             if self.proc.poll() is not None:
                 log("ERROR: mpv exited before creating IPC socket")
                 raise RuntimeError("mpv exited early; see /tmp/museum_mpv.log")
-            if time.time() - t0 > 5.0:
+            if time.monotonic() - t0 > 5.0:
                 log("ERROR: IPC socket did not appear in time")
                 raise RuntimeError("mpv IPC socket not created; check mpv_ipc_path and /tmp/museum_mpv.log")
             time.sleep(0.05)
@@ -2746,10 +2746,10 @@ class App:
     # DPMS spammer
     # ─────────────────────────────────────────────────────────────────────────
     def _dpms_spam_loop(self) -> None:
-        t0 = time.time()
+        t0 = time.monotonic()
         log(f"DPMS spammer start interval={SPAM_DPMS_INTERVAL_S}s max_runtime={SPAM_DPMS_MAX_RUNTIME_S}")
         while not self._dpms_spam_stop.is_set():
-            if SPAM_DPMS_MAX_RUNTIME_S > 0.0 and (time.time() - t0) > SPAM_DPMS_MAX_RUNTIME_S:
+            if SPAM_DPMS_MAX_RUNTIME_S > 0.0 and (time.monotonic() - t0) > SPAM_DPMS_MAX_RUNTIME_S:
                 break
             try:
                 self.blanker.hw_blank_off()
