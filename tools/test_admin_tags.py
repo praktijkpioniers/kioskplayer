@@ -422,4 +422,19 @@ a, film = player("PLAYING")
 a.enter_game(None); a.leave_game("none")
 check("a visitor's tag / power off: nothing started here", a.state, "IDLE")
 
+# disabled_features (MP01: themes and arcade strictly off, whatever a tag or the registry says)
+w = screen({"disabled_features": ["themes", "arcade"], "themes_enabled": False, "themes_scope": "screen"})
+w.calls = []
+check("disabled: the arcade refused", (w.do_action("arcade:toggle", src="tag x"), w.calls, w.state), (False, [], "IDLE"))
+check("disabled: a game refused", (w.do_action("game:snake", src="tag x"), w.calls), (False, []))
+check("disabled: themes refused", (w.do_action("themes:on", src="tag x"), w.cfg["themes_enabled"]), (False, False))
+check("disabled: the admin screen still opens", w.do_action("admin:toggle", src="tag x"), True)
+w.state = "GAME"; w.games.name = kp.ADMIN; w.calls = []
+w._admin_do("arcade:on")
+check("disabled: the admin screen's ARCADE refused", w.calls, [])
+check("disabled: the feature names", kp.disabled_features({"disabled_features": "Themes"}), {"themes"})
+kp.CONFIG_PATH.write_text(json.dumps({"disabled_features": ["themes"], "themes_enabled": True, "themes_force": "kerst"}))
+lc = kp.load_config()
+check("disabled themes: forced off at load", (lc["themes_enabled"], lc["themes_force"]), (False, ""))
+
 print("ALL OK" if not fails else f"{fails} FAILED"); sys.exit(1 if fails else 0)

@@ -223,6 +223,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "games_timeout_s": 90.0,
     # power:off by a staff tag (or the control port), kept here so a restart doesn't undo it
     "power_on": True,
+    # what this screen must never do, whatever a staff tag, the registry, the admin screen, the
+    # control port or the room says: "themes" (seasonal themes stay off), "arcade" (no arcade and
+    # no game), "admin" (no admin screen). E.g. MP01 (WWI): ["themes", "arcade"]. [] = everything.
+    "disabled_features": [],
     "games_keys": {"play": "LEFT", "subtitle": "RIGHT"},     # green (play) left, red right
     # USB/Bluetooth game controllers in the arcade (mpv --input-gamepad); the player itself ignores them
     "gamepad": True,
@@ -297,6 +301,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
 
 
+def disabled_features(cfg: dict[str, Any]) -> set[str]:
+    """config disabled_features as a set of lowercase names (a lone string counts as one)."""
+    v = cfg.get("disabled_features") or []
+    return {str(x).strip().lower() for x in ([v] if isinstance(v, str) else v)}
+
+
 def load_config() -> dict[str, Any]:
     merged = dict(DEFAULT_CONFIG)
     changed = False
@@ -316,6 +326,9 @@ def load_config() -> dict[str, Any]:
             changed = True
     else:
         changed = True
+
+    if "themes" in disabled_features(merged):
+        merged["themes_enabled"], merged["themes_force"] = False, ""
 
     if changed:
         try:
@@ -1335,6 +1348,9 @@ class App:
             if self.room_bus and e.get("n") == self.room_bus.node:
                 return                                   # our own change
             new = {k: value[k] for k in THEMES_SHARED if k in value}
+            if self._feature_off("themes"):
+                log("ROOM themes ignored: themes are disabled on this screen")
+                return
             if all(self.cfg.get(k) == v for k, v in new.items()):
                 return
             self.cfg.update(new)
@@ -1406,6 +1422,9 @@ class App:
             log(f"ADMIN {src}: unknown action {action!r}")
             return False
         area, _, verb = a.partition(":")
+        if self._feature_off(area):
+            log(f"ADMIN {src}: {a} refused, {self._feature_of(area)} is disabled on this screen")
+            return False
         if area == "power":
             self._switch_power(verb, src)
         elif area == "themes":
@@ -1442,6 +1461,14 @@ class App:
                 self.enter_game(verb, {"arcade-tag": key} if key else None, solo=True)
         self._publish_state()
         return True
+
+    @staticmethod
+    def _feature_of(area: str) -> str:
+        return "arcade" if area == "game" else area
+
+    def _feature_off(self, area: str) -> bool:
+        """True if the config's disabled_features switches off the feature behind this action area."""
+        return self._feature_of(area) in disabled_features(self.cfg)
 
     def _switch_themes(self, verb: str, src: str) -> None:
         on = (not bool(self.cfg.get("themes_enabled", True))) if verb == "toggle" else verb == "on"
@@ -1577,8 +1604,10 @@ class App:
                 "registry": {k: reg.get(k, "") for k in ("status", "lang", "fallback", "action")},
                 "seen": getattr(self, "_admin_seen_txt", {}).get(key, ""),
                 "langs": [[l, mlang.label(l)] for l in langs],
-                "actions": [list(a) for a in self.ADMIN_SCREEN_ACTIONS],
-                "games": [[f"game:{g['name']}", g["title"]] for g in self.games.catalog()], "saved": saved}
+                "actions": [list(a) for a in self.ADMIN_SCREEN_ACTIONS
+                            if not self._feature_off(a[0].partition(":")[0])],
+                "games": ([] if self._feature_off("arcade") else
+                          [[f"game:{g['name']}", g["title"]] for g in self.games.catalog()]), "saved": saved}
 
     def _action_label(self, action: str) -> str:
         """A staff action in words: "Arcade", "Spel: SNAKE" ..."""
@@ -1737,6 +1766,9 @@ class App:
         a = self.admin_action(action)
         if a not in ("themes:toggle", "arcade:on", "power:off"):
             log(f"ADMIN-SCREEN do refused: {action!r}")
+            return
+        if self._feature_off(a.partition(":")[0]):
+            log(f"ADMIN-SCREEN {a} refused: disabled on this screen")
             return
         self._admin_pending = None
         if a == "arcade:on":                            # from here: the arcade menu replaces this screen
