@@ -50,6 +50,7 @@ CONTROL_MAGIC = b"CONFIG_CHANGED\n"
 
 import mlang
 import roombus
+import tagmqtt
 import tagreader
 from gamemode import ADMIN, GameMode
 from themes import ENGINE_LUA, ThemeController, ThemeRoom
@@ -240,6 +241,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # tunnel, so reads need a key; it only reads). Lives in config.json, never in git.
     "tag_registry_token": "",
     "tag_registry_timeout_s": 2.0,
+    # the museum's own broker first (René 2026-12-16: the .10 role hosts MQTT and the metadata;
+    # tagmqtt.py): a pairing there wins, track is the fallback when the broker doesn't know the tag
+    # or can't be reached. "" = off. Language only: staff actions never come from this broker.
+    "tag_mqtt_host": "",
+    "tag_mqtt_port": 1883,
+    "tag_mqtt_timeout_s": 0.8,
     # what a tag does besides choosing its language:
     #   "switch"  keep playing, now in that language (idle: only choose it)
     #   "restart" start the video from the top in that language (idle: start it)
@@ -1582,9 +1589,9 @@ class App:
         if reg is not None:
             cache[key] = (time.time(), reg)
         elif again:
-            reg = cache.get(key, (0, {"status": "busy" if self.cfg.get("tag_registry_url") else "off"}))[1]
+            reg = cache.get(key, (0, {"status": "busy" if self._registry_on() else "off"}))[1]
         if reg is None:
-            if self.cfg.get("tag_registry_url") and self.registry_id(tag):
+            if self._registry_on() and self.registry_id(tag):
                 threading.Thread(target=self._registry_lookup, args=(tag, info), daemon=True).start()
                 reg = {"status": "busy"}
             else:
@@ -1830,9 +1837,26 @@ class App:
             return str(int(t[-8:], 16)).zfill(10)
         return ""
 
+    def _registry_on(self) -> bool:
+        return bool(self.cfg.get("tag_registry_url") or self.cfg.get("tag_mqtt_host"))
+
     def _registry_lookup(self, tag: str, info: dict) -> None:
-        """Ask the tag registry (in a thread: the network may be slow) and queue the answer as a tag."""
+        """Ask the broker, then track's registry (in a thread: the network may be slow) and queue
+        the answer as a tag."""
+        host = str(self.cfg.get("tag_mqtt_host") or "")
+        if host:
+            rec = tagmqtt.lookup(host, int(self.cfg.get("tag_mqtt_port", 1883)), self.registry_id(tag),
+                                 float(self.cfg.get("tag_mqtt_timeout_s", 0.8)))
+            if rec:
+                log(f"TAG {self.registry_id(tag)}: broker {host}: {rec.get('lang')!r}")
+                self._tag_q.put((tag, dict(info, _registry={
+                    "lang": str(rec.get("lang") or "").lower(), "fallback": str(rec.get("fallback") or "").lower(),
+                    "status": "ok", "source": "mqtt"})))
+                return
         base = str(self.cfg.get("tag_registry_url") or "").rstrip("/")
+        if not base:
+            self._tag_q.put((tag, dict(info, _registry={"lang": "", "fallback": "", "status": "unknown"})))
+            return
         url = f"{base}/{self.registry_id(tag)}"
         res: dict = {"lang": "", "fallback": ""}
         try:
@@ -1939,7 +1963,7 @@ class App:
         # track's registry first, this player's own admin_tags/rfid_tags only when the registry doesn't
         # know the tag or can't be reached (René 2026-12-13: staff tags are system-wide, any action)
         in_admin = self.state == "GAME" and self.games.name == ADMIN
-        if reg is None and self.cfg.get("tag_registry_url") and self.registry_id(tag):
+        if reg is None and self._registry_on() and self.registry_id(tag):
             hit = self.__dict__.get("_admin_reg", {}).get(self.registry_id(tag))
             if in_admin and hit and time.time() - hit[0] < 30:
                 reg = hit[1]                               # a tag lying on the reader: asked already
